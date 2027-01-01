@@ -17,12 +17,18 @@ for (const name of names) {
   const pixels = (buf) => sharp(buf).rotate().raw().toBuffer()
   assert.deepEqual(await pixels(original), await pixels(packed))
   const first = packed.readUInt16BE(4) + 4
-  const cuts = Array.from({ length: packed[10] }, (_, i) =>
+  const cuts = Array.from({ length: packed[10] & 15 }, (_, i) =>
     packed.readUInt32BE(11 + i * 4),
   )
+  let end = first
+  assert.equal(packed[10] >> 4, 4)
+  for (let i = 0; i < 4; i++) end += 2 + packed.readUInt16BE(end + 2)
+  assert.ok(end <= 4096)
   const measure = await reference(sharp(original))
+  // Intermediate canvas frames are measured by test/pace.js.
   const at = async (budget) => {
     const n = cuts.filter((n) => n <= budget).at(-1)
+    if (budget > 1024 && (!n || n === cuts[0])) return null
     const frame = n
       ? Buffer.concat([packed.subarray(0, n), Buffer.from([255, 217])])
       : packed.subarray(11 + 4 * cuts.length, first)
@@ -34,11 +40,12 @@ for (const name of names) {
     original: original.length,
     packed: packed.length,
     first,
+    fourthUpdate: end,
     originalDetail: scanEnds(original)[1],
     packedDetail: cuts[1],
     at1K: await at(1024),
-    at12K: await at(12288),
-    at24K: await at(24576),
+
+    completeScanAt24K: await at(24576),
   })
 }
 console.table(rows)

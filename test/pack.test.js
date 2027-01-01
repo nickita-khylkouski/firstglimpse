@@ -13,12 +13,33 @@ test('the first 1 KiB includes metadata, a WebP and a valid index of complete sc
   const result = await pack(base)
   const { data, first, offsets } = result
   assert.ok(first <= 1024 && first >= 512)
-  assert.equal(data[10], offsets.length)
+  assert.equal(data[10] & 15, offsets.length)
+  assert.equal(data[10] >> 4, 4)
+  assert.equal(result.steps.length, 4)
   assert.ok(offsets.length > 1 && offsets.length <= 6)
   assert.equal(first, data.readUInt16BE(4) + 4)
   const thumb = data.subarray(11 + 4 * offsets.length, first)
   assert.equal((await sharp(thumb).metadata()).format, 'webp')
-  assert.deepEqual(data.subarray(first), base.subarray(2))
+  let pos = first
+  for (const [i, end] of result.steps.entries()) {
+    assert.equal(data.readUInt16BE(pos), 0xffef)
+    assert.equal(end, pos + 2 + data.readUInt16BE(pos + 2))
+    assert.ok(end > 1024 && end <= 4096)
+    assert.equal(
+      (await sharp(data.subarray(pos + (i ? 16 : 20), end)).metadata()).format,
+      'webp',
+    )
+    pos = end
+  }
+  assert.deepEqual(data.subarray(pos), base.subarray(2))
+  const lean = await pack(base, { details: false })
+  assert.deepEqual(lean.steps, [])
+  assert.equal(lean.data.subarray(6, 10).toString(), 'FG01')
+  assert.deepEqual(lean.data.subarray(lean.first), base.subarray(2))
+  assert.deepEqual(
+    lean.data.subarray(11 + 4 * offsets.length, lean.first),
+    thumb,
+  )
   assert.deepEqual(await rgb(data), await rgb(base))
   for (const [i, n] of offsets.entries()) {
     assert.equal(data.readUInt32BE(11 + 4 * i), n)
@@ -69,3 +90,16 @@ test(
     assert.ok(scanEnds(tuned)[1] + 1024 < scanEnds(base)[1])
   },
 )
+
+test('custom budgets and short first scans stay lean', async () => {
+  const custom = await pack(base, { bytes: 2048 })
+  assert.ok(custom.first <= 2048)
+  assert.deepEqual(custom.steps, [])
+  const small = await sharp(base)
+    .resize(160)
+    .jpeg({ progressive: true })
+    .toBuffer()
+  const packed = await pack(small)
+  assert.deepEqual(packed.steps, [])
+  assert.deepEqual(await rgb(small), await rgb(packed.data))
+})

@@ -5,9 +5,12 @@ import { existsSync } from 'node:fs'
 import { chromium, webkit } from 'playwright'
 import { pack } from '../pack.js'
 
-const { data, first, offsets } = await pack('docs/images/eagle.jpg', {
+const { data, first, steps, offsets } = await pack('docs/images/eagle.jpg', {
   jpegtran: process.env.JPEGTRAN,
 })
+const legacy = await pack('docs/images/eagle.jpg', { details: false })
+const broken = Buffer.from(data)
+broken.writeUInt16BE(4096, first + 2)
 const module = await readFile('stream.js')
 const live = []
 const server = createServer((req, res) => {
@@ -28,6 +31,8 @@ const server = createServer((req, res) => {
     res.flushHeaders()
     return
   }
+  if (req.url === '/broken') return res.end(broken)
+  if (req.url === '/legacy') return res.end(legacy.data)
   if (req.url === '/fast') return res.end(data)
   if (req.url === '/truncated') return res.end(data.subarray(0, -7))
   if (req.url === '/invalid') return res.end(Buffer.alloc(87))
@@ -75,7 +80,17 @@ try {
       await page.waitForFunction(() => framesSeen.length === 1)
       assert.equal(await page.evaluate(() => framesSeen[0].type), 'preview')
       let prev = first
-      for (const [i, n] of offsets.entries()) {
+      for (const n of steps) {
+        conn.write(data.subarray(prev, n - 1))
+        conn.write(data.subarray(n - 1, n))
+        await page.waitForFunction((n) => framesSeen.at(-1).bytes === n, n)
+        assert.equal(
+          await page.evaluate(() => framesSeen.at(-1).type),
+          'detail',
+        )
+        prev = n
+      }
+      for (const n of offsets) {
         conn.write(data.subarray(prev, n))
         await page.waitForFunction((n) => framesSeen.at(-1).bytes === n, n)
         assert.equal(await page.evaluate(() => framesSeen.at(-1).type), 'scan')
@@ -91,7 +106,8 @@ try {
         960,
       )
       assert.equal(await page.evaluate(() => framesSeen.at(-1).type), 'full')
-      for (const url of ['/invalid', '/truncated', '/nothing']) {
+      assert.ok(await page.evaluate(() => stream(img, '/legacy')))
+      for (const url of ['/invalid', '/truncated', '/nothing', '/broken']) {
         assert.ok(
           await page.evaluate(async (url) => {
             const before = img.src

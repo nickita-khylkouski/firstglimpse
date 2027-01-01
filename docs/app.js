@@ -275,7 +275,7 @@ function playRecording() {
   movie.hidden = false
   $('tryLive').textContent = 'Try a live download'
   $('caption').textContent =
-    'Chrome recording at 4 KiB/s per image. Playback speed changes are marked.'
+    'Version 0.2 and 0.3 in Chrome at 4 KiB/s each. Speed changes are marked.'
   movie.currentTime = 0
   movie.play().catch(() => {})
 }
@@ -310,6 +310,8 @@ $('tryLive').onclick = async () => {
         const label = {
           full: 'Full photo',
           preview: 'Preview',
+          detail: 'Sharper region',
+          rows: 'More JPEG rows',
           scan: 'More detail',
         }[type]
         $('caption').textContent =

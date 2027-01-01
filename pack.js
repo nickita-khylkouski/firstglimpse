@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { refine } from './refine.js'
 import { preview } from './encode.js'
 import { progressive } from './progressive.js'
 
@@ -38,11 +39,14 @@ export function scanEnds(jpeg) {
 }
 
 // A normal JPEG decoder skips APP15. The stream reader can paint the preview
-// and complete scans without parsing arbitrary JPEG metadata in the browser.
-export async function pack(input, { bytes = 1024, focus, jpegtran } = {}) {
+// and refinements without parsing arbitrary JPEG metadata in the browser.
+export async function pack(
+  input,
+  { bytes = 1024, focus, jpegtran, details = true } = {},
+) {
   const source = typeof input === 'string' ? await readFile(input) : input
   if (
-    source.subarray(6, 10).toString() === 'FG01' &&
+    ['FG01', 'FG02'].includes(source.subarray(6, 10).toString()) &&
     source.readUInt32BE(0) === 0xffd8ffef
   )
     throw new TypeError('This JPEG is already packed')
@@ -64,10 +68,19 @@ export async function pack(input, { bytes = 1024, focus, jpegtran } = {}) {
   const first = header.length + webp.bytes
   header.writeUInt32BE(0xffd8ffef)
   header.writeUInt16BE(first - 4, 4)
-  header.write('FG01', 6)
-  header[10] = cuts.length
-  const offsets = cuts.map((n) => n + first - 2)
+  const patches =
+    details && bytes === 1024 && cuts[0] > 4096
+      ? await refine(photo, webp, cuts[0])
+      : []
+  let end = first
+  const steps = patches.map((patch) => {
+    end += patch.length
+    return end
+  })
+  header.write(steps.length ? 'FG02' : 'FG01', 6)
+  header[10] = cuts.length | (steps.length << 4)
+  const offsets = cuts.map((n) => n + end - 2)
   offsets.forEach((n, i) => header.writeUInt32BE(n, 11 + 4 * i))
-  const data = Buffer.concat([header, webp.data, photo.subarray(2)])
-  return { data, bytes: data.length, first, offsets, focus: webp.focus }
+  const data = Buffer.concat([header, webp.data, ...patches, photo.subarray(2)])
+  return { data, bytes: data.length, first, steps, offsets, focus: webp.focus }
 }

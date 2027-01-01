@@ -1,6 +1,6 @@
 {
   "name": "firstglimpse",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Subject-aware image previews and progressive JPEG delivery in one request.",
   "type": "module",
   "exports": {
@@ -22,7 +22,8 @@
     "progressive.js",
     "firstglimpse.scans",
     "pack.js",
-    "stream.js"
+    "stream.js",
+    "refine.js"
   ],
   "repository": "github:nickita-khylkouski/firstglimpse",
   "license": "MIT",
@@ -32,7 +33,8 @@
   "scripts": {
     "build:demo": "node build-demo.js",
     "test": "node --test test/*.test.js",
-    "test:browser": "node test/browser.js && node test/stream.js"
+    "test:browser": "node test/browser.js && node test/stream.js",
+    "test:pace": "node test/pace.js"
   },
   "dependencies": {
     "face-detector-self-contained": "0.0.2",

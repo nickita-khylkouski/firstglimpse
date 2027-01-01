@@ -70,7 +70,7 @@ export async function stream(
         const job = pending
         pending = null
         try {
-          await paint(...job())
+          await paint(...(await job()))
         } catch {
           /* The final JPEG can still decode. */
         }
@@ -93,10 +93,22 @@ export async function stream(
       first = 0,
       cuts = null,
       next = 0,
-      previewSent = false
+      base,
+      render,
+      cursor,
+      detailCount = 0
+    const patches = []
+    let rowIndex = 0,
+      lastRefresh = 0
     const parts = []
-    // SOI, APP15 marker and length, FG01, count, then up to six uint32 offsets.
-    const header = new Uint8Array(11 + 6 * 4)
+    function prefix(through) {
+      return new Blob([new Blob(parts).slice(0, through), end], {
+        type: 'image/jpeg',
+      })
+    }
+    // The low nibble counts complete JPEG scans. FG02 uses the high
+    // nibble for additional APP15 detail segments, all within 4 KiB.
+    const header = new Uint8Array(4096)
     const view = new DataView(header.buffer)
     for (;;) {
       const { value, done } = await reader.read()
@@ -106,15 +118,21 @@ export async function stream(
         header.set(value.subarray(0, header.length - size), size)
       size += value.length
       parts.push(value)
-      if (!cuts && size >= header.length) {
+      if (!cuts && size >= 35) {
         if (
           view.getUint32(0) !== 0xffd8ffef ||
-          view.getUint32(6) !== 0x46473031 ||
-          header[10] > 6
+          ![0x46473031, 0x46473032].includes(view.getUint32(6))
         )
           throw new TypeError('Expected a Firstglimpse packed JPEG')
         first = view.getUint16(4) + 4
-        const count = header[10]
+        const count = header[10] & 15
+        detailCount = header[10] >> 4
+        if (
+          count > 6 ||
+          detailCount > 4 ||
+          (detailCount && (view.getUint32(6) !== 0x46473032 || first > 1024))
+        )
+          throw new TypeError('Invalid packed header')
         cuts = Array.from({ length: count }, (_, i) =>
           view.getUint32(11 + 4 * i),
         )
@@ -126,24 +144,88 @@ export async function stream(
           throw new TypeError('Invalid scan index')
       }
       if (!cuts || size < first) continue
-      if (!previewSent) {
-        previewSent = true
-        schedule(() => [
-          new Blob(parts).slice(11 + 4 * cuts.length, first, 'image/webp'),
-          'preview',
-          first,
-        ])
+      if (!base) {
+        base = new Blob(parts).slice(11 + 4 * cuts.length, first, 'image/webp')
+        cursor = first
+        schedule(() => [base, 'preview', first])
+      }
+      while (patches.length < detailCount && size >= cursor + 16) {
+        if (cursor + 16 > header.length)
+          throw new TypeError('Invalid detail header')
+        const start = cursor + (patches.length ? 16 : 20)
+        const through = cursor + 2 + view.getUint16(cursor + 2)
+        if (
+          view.getUint16(cursor) !== 0xffef ||
+          through > 4096 ||
+          through <= start ||
+          through >= cuts[0]
+        )
+          throw new TypeError('Invalid detail segment')
+        if (size < through) break
+        render ??= compositor(
+          base,
+          view.getUint16(cursor + 4),
+          view.getUint16(cursor + 6),
+        )
+        const count = patches.push({
+          blob: new Blob([header.subarray(start, through)], {
+            type: 'image/webp',
+          }),
+          x: view.getUint16(cursor + 8),
+          y: view.getUint16(cursor + 10),
+          w: view.getUint16(cursor + 12),
+          h: view.getUint16(cursor + 14),
+        })
+        cursor = through
+        schedule(async () => [await render(patches, count), 'detail', through])
+      }
+      if (detailCount && patches.length === detailCount && size < cuts[0]) {
+        while (rowIndex < 4) {
+          const through =
+            cursor + Math.floor(((cuts[0] - cursor) * (rowIndex + 1)) / 5)
+          if (size < through) break
+          const rows = header[first + 16 + rowIndex++]
+          if (!rows) continue
+          schedule(async () => {
+            const jpeg = prefix(through)
+            return [
+              await render(patches, detailCount, jpeg, rows),
+              'rows',
+              through,
+            ]
+          })
+        }
       }
       let through
       while (next < cuts.length && size >= cuts[next]) through = cuts[next++]
-      if (through)
-        schedule(() => [
-          new Blob([new Blob(parts).slice(0, through), end], {
-            type: 'image/jpeg',
-          }),
-          'scan',
-          through,
-        ])
+      // Once a complete DC image exists, an incomplete AC scan can
+      // refine it directly. Limit extra decodes on fast connections.
+      if (through) lastRefresh = through
+      if (detailCount && next > 0 && next < cuts.length && next <= 3) {
+        const step = Math.max(
+          1024 * next,
+          Math.ceil((cuts[next] - cuts[next - 1]) / 8),
+        )
+        const at =
+          cuts[next - 1] + Math.floor((size - cuts[next - 1]) / step) * step
+        // With only a few new rows, a bare JPEG can erase sharper
+        // patches. Wait for at least 2 KiB of new detail before switching.
+        if (at > lastRefresh && at - cuts[0] >= 2048 && cuts[next] - at > 768) {
+          lastRefresh = at
+          schedule(() => [prefix(at), 'rows', at])
+          continue
+        }
+      }
+      if (through === cuts[0] && render && header[first + 19]) {
+        schedule(async () => {
+          const jpeg = prefix(through)
+          return [
+            await render(patches, detailCount, jpeg, 255),
+            'scan',
+            through,
+          ]
+        })
+      } else if (through) schedule(() => [prefix(through), 'scan', through])
     }
     finished = true
     if (!cuts || size <= cuts.at(-1))
@@ -164,5 +246,104 @@ export async function stream(
     signal?.removeEventListener('abort', abort)
     controller.abort()
     if (active.get(img) === controller) active.delete(img)
+  }
+}
+// Identical edge falloff for the offline scorer and the browser canvas.
+export function blend(base, stride, pixels, w, h, x, y, mask) {
+  const height = base.length / 4 / stride
+  if (x + w > stride || y + h > height) throw new Error('Invalid detail bounds')
+  const radius = Math.max(1, Math.min(w, h) * 0.25)
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const edge = Math.min(
+        x ? i + 1 : w,
+        x + w < stride ? w - i : w,
+        y ? j + 1 : h,
+        y + h < height ? h - j : h,
+      )
+      const t = Math.min(1, edge / radius)
+      const alpha = t * t * (3 - 2 * t)
+      const k = ((j + y) * stride + x + i) * 4,
+        p = (j * w + i) * 4
+      if (mask) mask[k / 4] = Math.max(mask[k / 4], alpha)
+      for (let c = 0; c < 3; c++)
+        base[k + c] += Math.round((pixels[p + c] - base[k + c]) * alpha)
+    }
+}
+
+async function decode(blob) {
+  if (typeof createImageBitmap === 'function') return createImageBitmap(blob)
+  const image = new Image()
+  image.src = URL.createObjectURL(blob)
+  try {
+    await image.decode()
+    return image
+  } finally {
+    URL.revokeObjectURL(image.src)
+  }
+}
+
+function compositor(preview, width, height) {
+  if (!width || !height || width > 320 || height > 320)
+    throw new Error('Invalid preview size')
+  const canvas =
+    typeof OffscreenCanvas === 'function'
+      ? new OffscreenCanvas(width, height)
+      : document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  const mask = new Float32Array(width * height)
+  let base,
+    applied = 0
+  return async function render(patches, count, partial, rows) {
+    if (!base) {
+      const initial = await decode(preview)
+      ctx.drawImage(initial, 0, 0, width, height)
+      initial.close?.()
+      base = ctx.getImageData(0, 0, width, height)
+    }
+    while (applied < count) {
+      const { blob, x, y, w, h } = patches[applied]
+      if (!w || !h || w + x > width || h + y > height)
+        throw new Error('Oversized detail')
+      const img = await decode(blob)
+      ctx.drawImage(img, 0, 0, w, h)
+      blend(
+        base.data,
+        width,
+        ctx.getImageData(0, 0, w, h).data,
+        w,
+        h,
+        x,
+        y,
+        mask,
+      )
+      img.close?.()
+      applied++
+    }
+    // Keep the sharper patch centers while decoded rows bring the rest
+    // of the preview up to date. A complete AC scan replaces this canvas.
+    if (partial) {
+      const source = await decode(partial)
+      ctx.drawImage(source, 0, 0, width, height)
+      source.close?.()
+      const frame = ctx.getImageData(0, 0, width, height)
+      const limit = (height * rows) / 255
+      for (let y = 0; y < height; y++) {
+        const fade =
+          rows === 255 ? 1 : Math.min(1, Math.max(0, (limit - y) / 18))
+        for (let i = y * width; i < (y + 1) * width; i++) {
+          const alpha = fade * (1 - 0.62 * mask[i])
+          for (let c = i * 4; c < i * 4 + 3; c++)
+            frame.data[c] =
+              base.data[c] + (frame.data[c] - base.data[c]) * alpha
+        }
+      }
+      ctx.putImageData(frame, 0, 0)
+    } else ctx.putImageData(base, 0, 0)
+    return canvas.convertToBlob
+      ? canvas.convertToBlob()
+      : new Promise((resolve) => canvas.toBlob(resolve))
   }
 }

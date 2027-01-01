@@ -29,6 +29,8 @@ try {
   const detail = packed
     ? result.first +
       ' bytes to preview, ' +
+      result.steps.length +
+      ' region updates, ' +
       result.offsets.length +
       ' intermediate scans'
     : result.focus.method + ' focus'
