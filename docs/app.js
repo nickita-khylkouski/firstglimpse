@@ -260,3 +260,70 @@ function route() {
 }
 window.addEventListener('hashchange', route)
 route()
+
+// Keep the independent budget slider separate from the single-request loader.
+const player = $('player'),
+  movie = $('movie'),
+  livePhoto = $('livePhoto')
+let liveLoader,
+  session = 0
+function playRecording() {
+  session++
+  liveLoader?.release(livePhoto)
+  livePhoto.removeAttribute('src')
+  $('live').hidden = true
+  movie.hidden = false
+  $('tryLive').textContent = 'Try a live download'
+  $('caption').textContent =
+    'Chrome recording at 4 KiB/s per image. Playback speed changes are marked.'
+  movie.currentTime = 0
+  movie.play().catch(() => {})
+}
+$('watch').onclick = () => {
+  player.showModal()
+  $('tryLive').hidden = location.protocol === 'file:'
+  playRecording()
+}
+player.onclose = () => {
+  session++
+  movie.pause()
+  liveLoader?.release(livePhoto)
+  livePhoto.removeAttribute('src')
+}
+$('tryLive').onclick = async () => {
+  if (!$('live').hidden) return playRecording()
+  const name = keys[index],
+    token = ++session
+  movie.pause()
+  movie.hidden = true
+  $('live').hidden = false
+  $('tryLive').textContent = 'Back to the video'
+  $('caption').textContent =
+    'Loading the current photo at your connection speed…'
+  livePhoto.alt = names[name][0]
+  try {
+    liveLoader = await import('./stream.js')
+    if (token !== session) return
+    const start = performance.now()
+    await liveLoader.stream(livePhoto, 'images/' + name + '-packed.jpg', {
+      onFrame({ type, bytes }) {
+        const label = {
+          full: 'Full photo',
+          preview: 'Preview',
+          scan: 'More detail',
+        }[type]
+        $('caption').textContent =
+          label +
+          ' · ' +
+          count(bytes) +
+          ' · ' +
+          Math.round(performance.now() - start) +
+          ' ms since request'
+      },
+    })
+  } catch {
+    if (token === session)
+      $('caption').textContent =
+        'This download failed. You can still watch the recording.'
+  }
+}

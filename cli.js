@@ -1,27 +1,38 @@
 #!/usr/bin/env node
 import { writeFile } from 'node:fs/promises'
 import { preview } from './encode.js'
+import { pack } from './pack.js'
 
-const [input, output, budget = '1024', region, ...extra] = process.argv.slice(2)
+const args = process.argv.slice(2)
+const packed = args[0] === '--pack'
+if (packed) args.shift()
+const [input, output, budget = '1024', region, ...extra] = args
 try {
   if (
     !input ||
     !output ||
     extra.length ||
-    (region && region.split(',').length !== 4)
+    (region !== undefined && region.split(',').length !== 4)
   )
     throw new Error(
-      'Usage: firstglimpse input.jpg preview.webp [bytes] [centerX,centerY,width,height]',
+      'Usage: firstglimpse [--pack] input.jpg output [bytes] [centerX,centerY,width,height]',
     )
   const [x, y, width, height] = region?.split(',').map(Number) ?? []
-  const result = await preview(input, {
+  const options = {
     bytes: Number(budget),
     focus: region === undefined ? 'auto' : { x, y, width, height },
-  })
+  }
+  const result = packed
+    ? await pack(input, { ...options, jpegtran: process.env.JPEGTRAN })
+    : await preview(input, options)
   await writeFile(output, result.data, { flag: 'wx' })
-  console.log(
-    result.bytes + ' bytes, ' + result.focus.method + ' focus → ' + output,
-  )
+  const detail = packed
+    ? result.first +
+      ' bytes to preview, ' +
+      result.offsets.length +
+      ' intermediate scans'
+    : result.focus.method + ' focus'
+  console.log(result.bytes + ' bytes, ' + detail + ' → ' + output)
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1

@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads'
 import sharp from 'sharp'
+import { reference } from './score.js'
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
 
@@ -105,10 +106,10 @@ function manual({ x, y, width, height }) {
 
 // Smooth the periphery BEFORE encoding. At larger budgets gradually restore
 // context. The WebP bitstream itself contains everything needed to display it.
-async function concentrate(data, raw, focus, bytes) {
+async function concentrate(data, raw, focus, bytes, radius) {
   const { width, height } = raw
   const strength = Math.min(1, (1024 / bytes) ** 0.85)
-  const sigma = Math.max(0.3, Math.min(width, height) * 0.055 * strength)
+  const sigma = Math.max(0.3, Math.min(width, height) * radius * strength)
   const blurred = await sharp(data, { raw }).blur(sigma).raw().toBuffer()
   const spread = 1 + Math.log2(1 / strength) * 0.22
   for (let row = 0; row < height; row++) {
@@ -125,9 +126,9 @@ async function concentrate(data, raw, focus, bytes) {
 }
 
 // Compression isn't monotonic. Keep a measured fit, never an estimate.
-async function fit(source, longest, focus, bytes) {
+async function fit(source, longest, focus, bytes, [radius, quality, boost]) {
   let lo = 1,
-    hi = Math.min(longest, Math.ceil(9 * Math.sqrt(bytes))),
+    hi = Math.min(longest, Math.ceil(11 * Math.sqrt(bytes))),
     best
   while (lo <= hi) {
     const size = Math.floor((lo + hi) / 2)
@@ -136,10 +137,10 @@ async function fit(source, longest, focus, bytes) {
       .resize(size, size, { fit: 'inside' })
       .raw()
       .toBuffer({ resolveWithObject: true })
-    if (focus) await concentrate(data, raw, focus, bytes)
-    const encoded = await sharp(data, { raw })
-      .webp({ quality: 36, effort: 5 })
-      .toBuffer()
+    if (focus) await concentrate(data, raw, focus, bytes, radius)
+    const pipeline = sharp(data, { raw })
+    if (boost) pipeline.sharpen({ sigma: 0.85, m1: 0.35, m2: 0.8 })
+    const encoded = await pipeline.webp({ quality, effort: 5 }).toBuffer()
     if (encoded.length <= bytes) {
       best = {
         data: encoded,
@@ -171,10 +172,35 @@ export async function prepare(input, { focus = 'auto' } = {}) {
       : focus === null
         ? null
         : manual(focus)
+  const longest = Math.max(raw.width, raw.height)
+  const measure = await reference(source, region)
   return async function encode(bytes = 1024) {
     if (!Number.isInteger(bytes) || bytes < 512 || bytes > 65536)
       throw new RangeError('Expected an integer byte budget from 512 to 65536')
-    return fit(source, Math.max(raw.width, raw.height), region, bytes)
+    // Search a small frontier of softening, quality and sharpening settings.
+    // Keep a fixed baseline available for the demo and controlled studies.
+    if (!region) return fit(source, longest, null, bytes, [0, 36, false])
+    const candidates = [
+      [0.008, 36, false],
+      [0.008, 20, true],
+      [0.016, 28, true],
+      [0.03, 36, false],
+      [0.055, 36, false],
+      [0.012, 48, false],
+    ]
+    const importance = region.method === 'contrast' ? 0.58 : 0.96
+    let best,
+      max = -Infinity
+    for (const spec of candidates) {
+      const result = await fit(source, longest, region, bytes, spec)
+      const { whole, subject } = await measure(result.data)
+      const score = whole * (1 - importance) + subject * importance
+      if (score > max) {
+        best = result
+        max = score
+      }
+    }
+    return best
   }
 }
 

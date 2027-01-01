@@ -1,11 +1,8 @@
 import { prepare } from './encode.js'
-import { readFile, writeFile } from 'node:fs/promises'
+import { pack } from './pack.js'
+import { copyFile, readFile, writeFile } from 'node:fs/promises'
 
 const caps = [512, 1024, 2048, 4096, 8192, 16384]
-const overrides = {
-  shuttle: { x: 0.51, y: 0.46, width: 0.28, height: 0.55 },
-  bison: { x: 0.77, y: 0.44, width: 0.34, height: 0.56 },
-}
 const photos = {}
 for (const name of [
   'obama',
@@ -18,7 +15,9 @@ for (const name of [
 ]) {
   const path = 'docs/images/' + name
   const original = await readFile(path + '.jpg')
-  const auto = await prepare(original, { focus: overrides[name] })
+  const auto = await prepare(original)
+  const packed = await pack(original, { jpegtran: process.env.JPEGTRAN })
+  await writeFile(path + '-packed.jpg', packed.data)
   const uniform = await prepare(original, { focus: null })
   const entry = (photos[name] = { full: original.length, sizes: [] })
   for (const cap of caps) {
@@ -44,3 +43,5 @@ await writeFile(
   'docs/sizes.js',
   'const photos = ' + JSON.stringify(photos, null, 2) + '\n',
 )
+
+await copyFile('stream.js', 'docs/stream.js')

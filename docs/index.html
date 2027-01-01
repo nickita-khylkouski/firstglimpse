@@ -62,9 +62,12 @@
             />
             <div class="ticks" id="ticks"></div>
           </div>
-          <button class="outline" id="reveal" aria-pressed="false">
-            See full photo
-          </button>
+          <div class="actions">
+            <button class="primary" id="watch">Watch it load</button>
+            <button class="outline" id="reveal" aria-pressed="false">
+              See full photo
+            </button>
+          </div>
         </div>
         <footer>
           <span id="method"></span>
@@ -79,12 +82,15 @@
               The JPEG is cut off at exactly the size of the focused WebP. Gray
               areas are missing scan data. Some browsers reject incomplete
               JPEGs. Switch to whole-image WebP to compare two complete previews
-              made with the same encoder, quality and byte cap.
+              made under the same byte cap. The uniform preview uses a fixed
+              WebP quality. Firstglimpse searches six settings and scores the
+              result around the subject and across the frame.
             </p>
             <p>
-              Firstglimpse softens the background before compression. The small
-              preview is a separate download if you later load the full photo.
-              Each slider stop is independent.
+              Each slider stop is a separate WebP experiment. Watch it load
+              shows the streaming version. It puts the preview and the full
+              photo into one progressive JPEG. Its first kilobyte includes the
+              scan index.
               <a
                 href="https://github.com/nickita-khylkouski/firstglimpse/blob/main/CREDITS.md"
                 >Photo credits ↗</a
@@ -94,6 +100,25 @@
         </footer>
       </section>
       <section id="quiz" hidden></section>
+      <dialog id="player" aria-label="Firstglimpse loading comparison">
+        <form method="dialog">
+          <b>Watch it load</b><button aria-label="Close">×</button>
+        </form>
+        <video
+          id="movie"
+          playsinline
+          controls
+          preload="none"
+          src="loading.mp4"
+        ></video>
+        <div id="live" hidden>
+          <img id="livePhoto" width="960" height="768" alt="" />
+        </div>
+        <div class="playback">
+          <span id="caption" role="status"></span
+          ><button class="outline" id="tryLive">Try a live download</button>
+        </div>
+      </dialog>
     </main>
   </body>
 </html>

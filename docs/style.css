@@ -387,3 +387,72 @@ figcaption {
     line-height: 24px;
   }
 }
+.actions,
+.playback,
+#player form {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+#player {
+  background: var(--paper);
+  color: var(--ink);
+  border: 0;
+  border-radius: 18px;
+  padding: 18px;
+  width: min(1000px, 94vw);
+  max-height: 94vh;
+}
+#player::backdrop {
+  background: rgba(8, 13, 29, 0.72);
+}
+#player form {
+  margin-bottom: 12px;
+  font-size: 20px;
+}
+#player form button {
+  font-size: 28px;
+  line-height: 1;
+  width: 36px;
+  height: 36px;
+}
+#movie,
+#livePhoto {
+  width: 100%;
+  height: auto;
+  max-height: 66vh;
+  object-fit: contain;
+  border-radius: 10px;
+  vertical-align: middle;
+}
+#live {
+  background: #e1e4ed;
+  border-radius: 10px;
+}
+#livePhoto:not([src]) {
+  visibility: hidden;
+}
+.playback {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.playback button {
+  white-space: nowrap;
+}
+@media (max-width: 850px) {
+  .controls {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 18px;
+  }
+  .actions button {
+    flex: 1;
+    padding: 10px;
+  }
+  .playback {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

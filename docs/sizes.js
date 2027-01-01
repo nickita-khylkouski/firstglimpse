@@ -9,27 +9,27 @@ const photos = {
       },
       {
         "cap": 1024,
-        "focused": 1020,
+        "focused": 992,
         "uniform": 1022
       },
       {
         "cap": 2048,
-        "focused": 2024,
+        "focused": 2036,
         "uniform": 2022
       },
       {
         "cap": 4096,
-        "focused": 4074,
+        "focused": 4096,
         "uniform": 4030
       },
       {
         "cap": 8192,
-        "focused": 8140,
+        "focused": 8118,
         "uniform": 8108
       },
       {
         "cap": 16384,
-        "focused": 16360,
+        "focused": 16376,
         "uniform": 16354
       }
     ],
@@ -40,32 +40,32 @@ const photos = {
     "sizes": [
       {
         "cap": 512,
-        "focused": 512,
+        "focused": 508,
         "uniform": 510
       },
       {
         "cap": 1024,
-        "focused": 1014,
+        "focused": 1000,
         "uniform": 1006
       },
       {
         "cap": 2048,
-        "focused": 1946,
+        "focused": 1978,
         "uniform": 1970
       },
       {
         "cap": 4096,
-        "focused": 4090,
-        "uniform": 4006
+        "focused": 4012,
+        "uniform": 4094
       },
       {
         "cap": 8192,
-        "focused": 8130,
+        "focused": 8162,
         "uniform": 8038
       },
       {
         "cap": 16384,
-        "focused": 11854,
+        "focused": 15854,
         "uniform": 14488
       }
     ],
@@ -76,32 +76,32 @@ const photos = {
     "sizes": [
       {
         "cap": 512,
-        "focused": 512,
+        "focused": 504,
         "uniform": 500
       },
       {
         "cap": 1024,
-        "focused": 1016,
+        "focused": 982,
         "uniform": 1008
       },
       {
         "cap": 2048,
-        "focused": 2020,
+        "focused": 1988,
         "uniform": 2044
       },
       {
         "cap": 4096,
-        "focused": 4086,
+        "focused": 4004,
         "uniform": 4096
       },
       {
         "cap": 8192,
-        "focused": 8100,
-        "uniform": 8154
+        "focused": 8124,
+        "uniform": 8148
       },
       {
         "cap": 16384,
-        "focused": 16172,
+        "focused": 16286,
         "uniform": 16068
       }
     ],
@@ -117,27 +117,27 @@ const photos = {
       },
       {
         "cap": 1024,
-        "focused": 972,
+        "focused": 1010,
         "uniform": 950
       },
       {
         "cap": 2048,
-        "focused": 2038,
+        "focused": 2026,
         "uniform": 2024
       },
       {
         "cap": 4096,
-        "focused": 4008,
+        "focused": 4056,
         "uniform": 4042
       },
       {
         "cap": 8192,
-        "focused": 8168,
+        "focused": 8066,
         "uniform": 8102
       },
       {
         "cap": 16384,
-        "focused": 16372,
+        "focused": 16018,
         "uniform": 16358
       }
     ],
@@ -148,104 +148,104 @@ const photos = {
     "sizes": [
       {
         "cap": 512,
-        "focused": 486,
-        "uniform": 508
+        "focused": 490,
+        "uniform": 460
       },
       {
         "cap": 1024,
-        "focused": 1012,
+        "focused": 990,
         "uniform": 952
       },
       {
         "cap": 2048,
-        "focused": 1994,
+        "focused": 1998,
         "uniform": 1988
       },
       {
         "cap": 4096,
-        "focused": 4012,
+        "focused": 4042,
         "uniform": 4050
       },
       {
         "cap": 8192,
-        "focused": 8178,
-        "uniform": 7828
+        "focused": 8102,
+        "uniform": 8138
       },
       {
         "cap": 16384,
-        "focused": 12930,
+        "focused": 16208,
         "uniform": 16336
       }
     ],
-    "method": "manual"
+    "method": "contrast"
   },
   "bison": {
     "full": 144484,
     "sizes": [
       {
         "cap": 512,
-        "focused": 496,
+        "focused": 502,
         "uniform": 502
       },
       {
         "cap": 1024,
-        "focused": 1010,
-        "uniform": 1014
+        "focused": 998,
+        "uniform": 1008
       },
       {
         "cap": 2048,
-        "focused": 2044,
+        "focused": 2028,
         "uniform": 2028
       },
       {
         "cap": 4096,
-        "focused": 4096,
+        "focused": 4076,
         "uniform": 4076
       },
       {
         "cap": 8192,
-        "focused": 8136,
+        "focused": 8072,
         "uniform": 8128
       },
       {
         "cap": 16384,
-        "focused": 16360,
+        "focused": 16248,
         "uniform": 16348
       }
     ],
-    "method": "manual"
+    "method": "contrast"
   },
   "lincoln": {
     "full": 102746,
     "sizes": [
       {
         "cap": 512,
-        "focused": 500,
+        "focused": 494,
         "uniform": 500
       },
       {
         "cap": 1024,
-        "focused": 1016,
+        "focused": 1010,
         "uniform": 990
       },
       {
         "cap": 2048,
-        "focused": 2018,
+        "focused": 2038,
         "uniform": 2028
       },
       {
         "cap": 4096,
-        "focused": 4030,
-        "uniform": 4086
+        "focused": 4016,
+        "uniform": 3984
       },
       {
         "cap": 8192,
-        "focused": 8128,
+        "focused": 8084,
         "uniform": 8180
       },
       {
         "cap": 16384,
-        "focused": 16288,
+        "focused": 16318,
         "uniform": 16260
       }
     ],

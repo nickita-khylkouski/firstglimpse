@@ -1,21 +1,38 @@
 {
   "name": "firstglimpse",
-  "version": "0.1.0",
-  "description": "Byte-capped WebP previews that keep the subject in focus.",
+  "version": "0.2.0",
+  "description": "Subject-aware image previews and progressive JPEG delivery in one request.",
   "type": "module",
   "exports": {
     ".": "./browser.js",
-    "./encode": "./encode.js"
+    "./encode": "./encode.js",
+    "./pack": "./pack.js",
+    "./stream": "./stream.js",
+    "./progressive": "./progressive.js"
   },
-  "bin": { "firstglimpse": "./cli.js" },
-  "files": ["browser.js", "cli.js", "encode.js", "detector.js"],
+  "bin": {
+    "firstglimpse": "./cli.js"
+  },
+  "files": [
+    "browser.js",
+    "cli.js",
+    "encode.js",
+    "detector.js",
+    "score.js",
+    "progressive.js",
+    "firstglimpse.scans",
+    "pack.js",
+    "stream.js"
+  ],
   "repository": "github:nickita-khylkouski/firstglimpse",
   "license": "MIT",
-  "engines": { "node": ">=20.9.0" },
+  "engines": {
+    "node": ">=20.9.0"
+  },
   "scripts": {
     "build:demo": "node build-demo.js",
     "test": "node --test test/*.test.js",
-    "test:browser": "node test/browser.js"
+    "test:browser": "node test/browser.js && node test/stream.js"
   },
   "dependencies": {
     "face-detector-self-contained": "0.0.2",

@@ -31,6 +31,27 @@ for (const engine of [chromium, webkit]) {
       'docs/images/obama-1024.jpg',
       'docs/images/obama-1024.webp',
     ])
+    await page.click('#watch')
+    await page.waitForFunction(
+      () => document.querySelector('#movie').currentTime > 0,
+    )
+    await page.click('#tryLive')
+    await page.waitForFunction(() =>
+      document.querySelector('#caption').textContent.includes('Full photo'),
+    )
+    assert.equal(
+      await page.locator('#livePhoto').evaluate(async (img) => {
+        await img.decode()
+        return img.naturalWidth
+      }),
+      960,
+    )
+    assert.equal(
+      images.filter((path) => path.endsWith('-packed.jpg')).length,
+      1,
+    )
+    await page.click('#tryLive')
+    await page.click('#player form button')
     for (let i = 0; i < 7; ++i) {
       for (let step = 0; step < 6; ++step) {
         await page.evaluate((n) => changeLimit(n), step)
