@@ -42,7 +42,9 @@ async function candidate(source, left, top, width, height, budget, size) {
 // measuring its decoded contribution over the current composite, including
 // any overlap with earlier updates.
 export async function refine(photo, preview, firstScan) {
-  const budget = Math.min(680, Math.floor(photo.length * 0.01))
+  // Three patches plus their 20 + 16 + 16 byte headers must fit between
+  // the 1 KiB preview and 3 KiB. WebP payloads have even lengths.
+  const budget = Math.min(664, Math.floor(photo.length * 0.01))
   if (budget < 160) return []
   const { data, info: raw } = await sharp(photo)
     .rotate()
@@ -72,7 +74,7 @@ export async function refine(photo, preview, firstScan) {
     .raw()
     .toBuffer()
   const options = []
-  for (const [scale, size, grid] of [
+  for (const [scale, size, grid, aspect = scale] of [
     [0.34, 110, 5],
     [0.4, 80, 3],
     [0.27, 88, 4],
@@ -82,9 +84,13 @@ export async function refine(photo, preview, firstScan) {
     [0.56, 132, 2],
     [0.56, 164, 2],
     [0.65, 108, 3],
+    [0.6, 136, 4, 0.25],
+    [0.25, 110, 4, 0.6],
+    [0.8, 164, 3, 0.25],
+    [0.37, 92, 4, 0.54],
   ]) {
     const w = Math.round(width * scale),
-      h = Math.round(height * scale)
+      h = Math.round(height * aspect)
     for (let j = 0; j < grid; j++)
       for (let i = 0; i < grid; i++) {
         const x = Math.round((i * (width - w)) / (grid - 1)),
@@ -114,7 +120,7 @@ export async function refine(photo, preview, firstScan) {
       const value =
         gain +
         0.16 * (next.subject - score.subject) +
-        0.48 * (next.center - score.center)
+        0.18 * (next.center - score.center)
       if (gain > 0.002 && value > high) {
         high = value
         best = { pixels, patch, next }

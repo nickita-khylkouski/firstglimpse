@@ -25,6 +25,7 @@ test('the first 1 KiB includes metadata, a WebP and a valid index of complete sc
     assert.equal(data.readUInt16BE(pos), 0xffef)
     assert.equal(end, pos + 2 + data.readUInt16BE(pos + 2))
     assert.ok(end > 1024 && end <= 4096)
+    if (i === 2) assert.ok(end <= 3072)
     assert.equal(
       (await sharp(data.subarray(pos + (i ? 16 : 20), end)).metadata()).format,
       'webp',

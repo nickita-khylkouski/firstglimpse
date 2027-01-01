@@ -139,7 +139,7 @@ async function fit(source, longest, focus, bytes, [radius, quality, boost]) {
       .toBuffer({ resolveWithObject: true })
     if (focus && radius) await concentrate(data, raw, focus, bytes, radius)
     const pipeline = sharp(data, { raw })
-    if (boost) pipeline.sharpen({ sigma: 0.85, m1: 0.35, m2: 0.8 })
+    if (boost) pipeline.sharpen(boost)
     const encoded = await pipeline.webp({ quality, effort: 5 }).toBuffer()
     if (encoded.length <= bytes) {
       best = {
@@ -180,25 +180,24 @@ export async function prepare(input, { focus = 'auto' } = {}) {
     // Search a small frontier of softening, quality and sharpening settings.
     // Keep a fixed baseline available for the demo and controlled studies.
     if (!region) return fit(source, longest, null, bytes, [0, 36, false])
-    // Local contrast can land on grass or text beside the subject. Without
-    // a face or an explicit region, preserve the scene at tiny budgets.
-    if (region.method === 'contrast' && bytes <= 1024)
-      return fit(source, longest, region, bytes, [0, 40, false])
+    // Try spending the same bytes on a larger, more compressed WebP.
+    // Score the decoded result, including the effect of pre-sharpening.
+    const mild = { sigma: 0.85, m1: 0.35, m2: 0.8 }
+    const strong = { sigma: 1, m1: 1.2, m2: 2 }
     const candidates = [
       [0, 40, false],
+      [0, 25, false],
+      [0, 10, false],
+      [0, 30, mild],
+      [0, 18, mild],
+      [0, 8, strong],
       [0.008, 36, false],
-      [0.008, 20, true],
-      [0.016, 28, true],
-      [0.03, 36, false],
-      [0.055, 36, false],
-      [0.012, 48, false],
+      [0.008, 20, mild],
     ]
+    if (region.method !== 'contrast')
+      candidates.push([0.016, 28, mild], [0.03, 36, false], [0.055, 36, false])
     const importance =
-      region.method === 'contrast'
-        ? 0.58
-        : region.method === 'face'
-          ? 0.8
-          : 0.96
+      region.method === 'manual' ? 0.96 : region.method === 'face' ? 0.25 : 0.1
     let best,
       max = -Infinity
     for (const spec of candidates) {

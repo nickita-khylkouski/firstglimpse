@@ -130,7 +130,19 @@ try {
           framesSeen.at(-1)?.type === 'rows' && framesSeen.at(-1).bytes === n,
         checkpoint,
       )
-      second.end(compact.data.subarray(checkpoint))
+      const dc = compact.offsets[0]
+      second.write(compact.data.subarray(checkpoint, dc))
+      await page.waitForFunction(
+        (n) =>
+          framesSeen.at(-1)?.type === 'scan' && framesSeen.at(-1).bytes === n,
+        dc,
+      )
+      // The first compact scan still includes detail from the WebP.
+      const type = await page.evaluate(async () =>
+        (await fetch(img.src)).headers.get('content-type'),
+      )
+      assert.equal(type, 'image/png')
+      second.end(compact.data.subarray(dc))
       assert.ok(await page.evaluate(() => result))
       assert.equal(
         await page.evaluate(async () => {

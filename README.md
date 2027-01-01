@@ -9,7 +9,7 @@ Choose a standalone WebP for a thumbnail or a progressive stream when the visito
 Install the tagged release on Node 20.9 or newer.
 
 ```sh
-npm install https://github.com/nickita-khylkouski/firstglimpse/releases/download/v0.4.0/firstglimpse-0.4.0.tgz
+npm install https://github.com/nickita-khylkouski/firstglimpse/releases/download/v0.5.0/firstglimpse-0.5.0.tgz
 ```
 
 **For galleries and feeds**, try a 4 KiB thumbnail. It works in an ordinary `<img>` with no client script. The command searches for a resolution that fits the cap. Use a second link to the original if someone opens the photo.
@@ -30,7 +30,7 @@ For earlier detail, use the optional scan schedule tested in the demo. Install a
 JPEGTRAN=jpegtran npx firstglimpse --pack photo.jpg photo.fg.jpg
 ```
 
-Upload the packed JPEG unchanged. Copy the prebuilt `stream.min.js` from the package into your site's public directory. It is about 2.9 kB gzipped, shared across images. With a bundler, import from `firstglimpse/stream` instead.
+Upload the packed JPEG unchanged. Copy the prebuilt `stream.min.js` from the package into your site's public directory. It is about 3 kB gzipped, shared across images. With a bundler, import from `firstglimpse/stream` instead.
 
 ```html
 <img id="photo" width="960" height="768" alt="A bald eagle on a stump"
@@ -69,11 +69,11 @@ console.log(result.first, result.steps, result.offsets, result.bytes)
 
 ### How it works
 
-The encoder tries multiple combinations of WebP quality, peripheral blur and sharpening for faces and manual regions. At 1 KiB or less a contrast-only detection keeps the entire scene in focus. It searches for a resolution under the cap, decodes each candidate and scores local luminance similarity at a common display size. A local [pico.js](https://github.com/nenadmarkus/picojs) cascade gives priority to a prominent frontal face. Otherwise the encoder scores contrast across two scales and gives more weight to the rest of the scene. This can miss subjects, especially groups and profiles. Override the center and size with normalized fractions of the oriented image.
+The encoder tries multiple combinations of WebP quality, peripheral blur and sharpening for faces and manual regions. At small budgets it also tries a larger, more compressed preview with mild or strong sharpening. Whole-frame similarity carries 75% of the score for detected faces and 90% for automatic contrast regions. Explicit regions keep 96% of the weight on the specified subject. It searches for a resolution under the cap, decodes each candidate and scores local luminance similarity at a common display size. A local [pico.js](https://github.com/nenadmarkus/picojs) cascade gives priority to a prominent frontal face. Otherwise the encoder scores contrast across two scales and gives more weight to the rest of the scene. This can miss subjects, especially groups and profiles. Override the center and size with normalized fractions of the oriented image.
 
-The preview and offsets sit in a JPEG APP15 segment. Each extra segment holds one small WebP crop. The encoder tries several crop sizes and resolutions. It decodes each option, feathers it onto the current picture, and scores the change across the entire frame, the subject and the center. It repeats the search after every selection so overlapping regions must add new information.
+The preview and offsets sit in a JPEG APP15 segment. Each extra segment holds one small WebP crop. The encoder tries several crop sizes, aspect ratios and resolutions. The first three updates fit within 3 KiB including the preview. It decodes each option, feathers it onto the current picture, and scores the change across the entire frame, the subject and the center. It repeats the search after every selection so overlapping regions must add new information.
 
-While the first JPEG scan arrives, four bytes in the first crop identify how many rows matched a complete decode at each checkpoint, with a margin for decoder differences. The browser blends those rows into softer areas. Once a complete first scan exists, it can also decode partial detail scans by ending local copies of the received bytes. Failed intermediate decodes are skipped. The last swap uses the complete file. Ordinary JPEG readers skip the APP15 data.
+While the first JPEG scan arrives, four bytes in the first crop identify how many rows matched a complete decode at each checkpoint, with a margin for decoder differences. The browser blends those rows into softer areas. Once a complete first scan exists, it can also decode partial detail scans by ending local copies of the received bytes. For short scans, the reader blends the preview beneath the block averages and estimates which rows have gained detail from the fraction of the scan received. It ends the blend after the next indexed scan or 2 KiB of detail, whichever comes first. Failed intermediate decodes are skipped. The last swap uses the complete file. Ordinary JPEG readers skip the APP15 data.
 
 The optional scan schedule uses coarser initial detail below 320,000 pixels. It sends two low-frequency luminance coefficients early and progressively adds more detail without requantizing the photo. The inspiration was [Google's JPEG XL research](https://opensource.googleblog.com/2021/09/using-saliency-in-progressive-jpeg-xl-images.html).
 
@@ -101,10 +101,16 @@ npm run test:pace
 
 To rebuild the demo with the optimized scan layout, run `JPEGTRAN=jpegtran npm run build:demo`. The checked-in examples used IJG jpegtran 9f. Without that variable the builder keeps the existing progressive scans. Set the variable during testing to include the optional conversion test.
 
-On the seven 960 × 768 demo photos, all four region updates arrived by 3,763 bytes after an initial preview of 973–1,023 bytes. The paced test sends 128-byte chunks at about 4 KiB/s for the first 14 KiB and then accelerates. Chromium and WebKit each showed four increases in whole-frame luminance SSIM at 320 px on every photo. Each used one image request. The benchmark checks identical final decoded pixels.
+On the seven 960 × 768 demo photos, all four region updates arrived by 3,735 bytes after an initial preview of 987–1,023 bytes. The paced test sends 128-byte chunks at about 4 KiB/s for the first 14 KiB and then accelerates. Chromium and WebKit each showed four increases in whole-frame luminance SSIM at 320 px on every photo. Each used one image request. The benchmark checks identical final decoded pixels.
 
-The seven packed files grew 3.65% over their source JPEGs, down from 4.44% in 0.3. The first complete AC scan took 18,980 bytes on average, later than 0.3 at 16,617 and earlier than the original JPEGs at 23,520. Some areas may sharpen sooner than others.
+The seven packed files grew 3.59% over their source JPEGs, down from 3.65% in 0.4. The first complete AC scan took 18,926 bytes on average compared with 23,520 in the original JPEGs. Some areas may sharpen sooner than others.
 
-On [200 smaller photos](study/README.md), two classifiers recognized more subjects from the 0.4 stream at 4 KiB than from 0.3. A standalone 4 KiB WebP won by a wide margin at that budget. The stream makes sense when the first kilobyte matters and you need the complete photo anyway. These tests do not establish a human recognition speedup.
+In the [200-photo study](study/README.md), 0.5 raised mean SSIM from 0.661 to 0.703 at 2 KiB and from 0.696 to 0.728 at 4 KiB. The versions were essentially tied at 8 and 12 KiB. We used these photos while tuning the browser blend. A standalone WebP has a substantial advantage if the entire budget is 4 KiB. The stream gives an earlier view when the visitor needs the complete photo anyway. SSIM measures structural similarity. Human recognition speed remains untested.
+
+### Recreate the video
+
+Run `node record/capture.js` with Chrome installed, then `node record/render.js` with FFmpeg including drawtext and libx264. Set `FFMPEG` for a custom executable or `FONT` for a TrueType font outside macOS. Both cuts and the frame scores land in `.work/record/`. The short cut marks changes in playback speed. The [real-time recording](https://github.com/nickita-khylkouski/firstglimpse/releases/download/v0.5.0/firstglimpse-v5-real-time.mp4) preserves the original timing.
+
+Each counter tracks image bytes sent by the server. The reader is already loaded. The scores come from lossless Chrome captures before video compression. Each 600 × 480 photo is reduced to 320 × 256 and compared in luminance against the fully rendered JPEG using 8 × 8 SSIM windows. Each JPEG uses its own final browser render to account for small differences in browser scaling. The WebP uses the original JPEG rendered at its screen position. A dash means no pixels have appeared yet. Once part of a photo appears, the score includes any unpainted area. Gaps use the displayed three-decimal scores.
 
 MIT license for the code. See [credits](CREDITS.md) for photos.

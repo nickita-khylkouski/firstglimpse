@@ -275,7 +275,7 @@ function playRecording() {
   movie.hidden = false
   $('tryLive').textContent = 'Try a live download'
   $('caption').textContent =
-    'Chrome at 4 KiB/s per photo. The middle image uses a 1 KiB WebP while the full file loads.'
+    'Chrome · 4 KiB/s each · SSIM measures similarity to the full photo. 1.000 is a match.'
   movie.currentTime = 0
   movie.play().catch(() => {})
 }

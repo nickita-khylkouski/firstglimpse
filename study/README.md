@@ -1,3 +1,21 @@
+# How much of the full photo is visible?
+
+Mean whole-image luminance SSIM across the same 200 photographs at each cumulative image budget. Higher is closer to the complete source JPEG. The last three columns count photographs where 0.5 improved, declined or tied against 0.4.
+
+| Budget | 0.4 | 0.5 | Higher | Lower | Equal |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 KiB | 0.6700 | 0.7043 | 187 | 2 | 11 |
+| 2 KiB | 0.6613 | 0.7030 | 197 | 1 | 2 |
+| 4 KiB | 0.6956 | 0.7276 | 166 | 26 | 8 |
+| 8 KiB | 0.8465 | 0.8465 | 80 | 87 | 33 |
+| 12 KiB | 0.9133 | 0.9133 | 62 | 77 | 61 |
+
+A standalone 1 KiB WebP averaged 0.6800. A standalone 4 KiB WebP reached 0.8621. A thumbnail makes sense if the download stops there. The stream can continue to the original pixels in the same request. Mean complete file sizes were 28,362 bytes in 0.4 and 28,363 in 0.5.
+
+[Per-photo scores](similarity.csv) include both WebP controls, then pairs of 0.4 and 0.5 stream scores at each budget. Run `node study/results.js` to reproduce the means. See the sampling and JPEG preparation steps below. Use each version's corresponding reader in Chrome. For each prefix pause input, let pending renders settle, await image decode and draw to a canvas at the source dimensions. Resize both the displayed frame and the complete source JPEG to fit 320 × 320 with Sharp, convert to grayscale and compute the pixel-weighted mean over non-overlapping 8 × 8 windows with `score.js`. This measures quality by byte count. It excludes script cost, network latency and decode time.
+
+The 0.5 preview search used a separate set of larger photos. The 200-image results informed adjustments to the 0.5 browser blend, so these are development measurements for that change. The classifier results below are an earlier experiment and do not measure 0.5.
+
 # What can a classifier identify while the photo loads?
 
 The fixed WebP wins when the entire image budget is 4 KiB. The stream trades some of that quality for an earlier view and an eventual full-resolution JPEG. The 1 KiB WebP is a strong baseline. The small differences between it and the 4 KiB stream are inconclusive.
@@ -16,7 +34,7 @@ Correct top-1 predictions out of 200 photos, using all 1,000 ImageNet classes
 | 0.4 at 8 KiB | 126 | 116 |
 | Complete JPEG | 148 | 160 |
 
-Each CSV contains the original filename, correct class index and predicted class indices. Run `node study/results.js` to check the counts. The columns after the label are the full photo, 1 and 4 KiB standalone WebPs, then pairs of streamed frames from 0.3 and 0.4 at 1, 4 and 8 KiB.
+The MobileNet and ResNet CSVs contain the original filename, correct class index and predicted class indices. Run `node study/results.js` to check the counts. The columns after the label are the full photo, 1 and 4 KiB standalone WebPs, then pairs of streamed frames from 0.3 and 0.4 at 1, 4 and 8 KiB.
 
 At 4 KiB the new stream corrected 27 mistakes and introduced six on MobileNet. On ResNet it corrected 21 and introduced eight. The WebP at the same budget still had a substantial advantage on both models.
 

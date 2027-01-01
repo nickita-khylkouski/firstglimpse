@@ -12,7 +12,7 @@ export async function reference(source, focus) {
     .toBuffer({ resolveWithObject: true })
   return async (encoded) => {
     const pixels = await sharp(encoded)
-      .resize(info.width, info.height, { fit: 'fill' })
+      .resize(info.width, info.height, { fit: 'fill', kernel: 'linear' })
       .greyscale()
       .raw()
       .toBuffer()

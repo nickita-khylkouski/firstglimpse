@@ -4,32 +4,32 @@ const photos = {
     "sizes": [
       {
         "cap": 512,
-        "focused": 472,
+        "focused": 508,
         "uniform": 486
       },
       {
         "cap": 1024,
-        "focused": 1022,
+        "focused": 1018,
         "uniform": 1022
       },
       {
         "cap": 2048,
-        "focused": 2024,
+        "focused": 2042,
         "uniform": 2022
       },
       {
         "cap": 4096,
-        "focused": 4096,
+        "focused": 4070,
         "uniform": 4030
       },
       {
         "cap": 8192,
-        "focused": 8186,
+        "focused": 8158,
         "uniform": 8108
       },
       {
         "cap": 16384,
-        "focused": 16376,
+        "focused": 16176,
         "uniform": 16354
       }
     ],
@@ -40,32 +40,32 @@ const photos = {
     "sizes": [
       {
         "cap": 512,
-        "focused": 512,
+        "focused": 500,
         "uniform": 510
       },
       {
         "cap": 1024,
-        "focused": 942,
+        "focused": 960,
         "uniform": 1006
       },
       {
         "cap": 2048,
-        "focused": 1978,
+        "focused": 2022,
         "uniform": 1970
       },
       {
         "cap": 4096,
-        "focused": 4012,
+        "focused": 4042,
         "uniform": 4094
       },
       {
         "cap": 8192,
-        "focused": 8162,
+        "focused": 8166,
         "uniform": 8038
       },
       {
         "cap": 16384,
-        "focused": 15854,
+        "focused": 15462,
         "uniform": 14488
       }
     ],
@@ -76,27 +76,27 @@ const photos = {
     "sizes": [
       {
         "cap": 512,
-        "focused": 506,
+        "focused": 512,
         "uniform": 500
       },
       {
         "cap": 1024,
-        "focused": 980,
+        "focused": 1020,
         "uniform": 1008
       },
       {
         "cap": 2048,
-        "focused": 1988,
+        "focused": 1972,
         "uniform": 2044
       },
       {
         "cap": 4096,
-        "focused": 4004,
+        "focused": 3984,
         "uniform": 4096
       },
       {
         "cap": 8192,
-        "focused": 8124,
+        "focused": 8068,
         "uniform": 8148
       },
       {
@@ -112,32 +112,32 @@ const photos = {
     "sizes": [
       {
         "cap": 512,
-        "focused": 502,
+        "focused": 500,
         "uniform": 496
       },
       {
         "cap": 1024,
-        "focused": 962,
+        "focused": 1002,
         "uniform": 950
       },
       {
         "cap": 2048,
-        "focused": 2026,
+        "focused": 2038,
         "uniform": 2024
       },
       {
         "cap": 4096,
-        "focused": 4056,
+        "focused": 4058,
         "uniform": 4042
       },
       {
         "cap": 8192,
-        "focused": 8066,
+        "focused": 8078,
         "uniform": 8102
       },
       {
         "cap": 16384,
-        "focused": 16018,
+        "focused": 16266,
         "uniform": 16358
       }
     ],
@@ -148,32 +148,32 @@ const photos = {
     "sizes": [
       {
         "cap": 512,
-        "focused": 500,
+        "focused": 490,
         "uniform": 460
       },
       {
         "cap": 1024,
-        "focused": 1000,
+        "focused": 1016,
         "uniform": 952
       },
       {
         "cap": 2048,
-        "focused": 1998,
+        "focused": 1954,
         "uniform": 1988
       },
       {
         "cap": 4096,
-        "focused": 4042,
+        "focused": 4082,
         "uniform": 4050
       },
       {
         "cap": 8192,
-        "focused": 8102,
+        "focused": 7954,
         "uniform": 8138
       },
       {
         "cap": 16384,
-        "focused": 16208,
+        "focused": 16238,
         "uniform": 16336
       }
     ],
@@ -184,32 +184,32 @@ const photos = {
     "sizes": [
       {
         "cap": 512,
-        "focused": 506,
+        "focused": 510,
         "uniform": 502
       },
       {
         "cap": 1024,
-        "focused": 986,
+        "focused": 1020,
         "uniform": 1008
       },
       {
         "cap": 2048,
-        "focused": 2048,
+        "focused": 2024,
         "uniform": 2028
       },
       {
         "cap": 4096,
-        "focused": 4046,
+        "focused": 4072,
         "uniform": 4076
       },
       {
         "cap": 8192,
-        "focused": 8072,
+        "focused": 8154,
         "uniform": 8128
       },
       {
         "cap": 16384,
-        "focused": 16248,
+        "focused": 16314,
         "uniform": 16348
       }
     ],
@@ -225,27 +225,27 @@ const photos = {
       },
       {
         "cap": 1024,
-        "focused": 1010,
+        "focused": 1024,
         "uniform": 990
       },
       {
         "cap": 2048,
-        "focused": 2038,
+        "focused": 2000,
         "uniform": 2028
       },
       {
         "cap": 4096,
-        "focused": 4016,
+        "focused": 4076,
         "uniform": 3984
       },
       {
         "cap": 8192,
-        "focused": 8084,
+        "focused": 8108,
         "uniform": 8180
       },
       {
         "cap": 16384,
-        "focused": 16318,
+        "focused": 16266,
         "uniform": 16260
       }
     ],

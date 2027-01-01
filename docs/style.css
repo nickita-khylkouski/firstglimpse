@@ -401,15 +401,15 @@ figcaption {
   border: 0;
   border-radius: 18px;
   padding: 18px;
-  width: min(1000px, 94vw);
+  width: min(1540px, 97vw);
   max-height: 94vh;
 }
 #player::backdrop {
   background: rgba(8, 13, 29, 0.72);
 }
 #player form {
-  margin-bottom: 12px;
-  font-size: 20px;
+  margin-bottom: 6px;
+  font-size: 16px;
 }
 #player form button {
   font-size: 28px;

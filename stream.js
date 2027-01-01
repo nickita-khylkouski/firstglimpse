@@ -107,6 +107,19 @@ export async function stream(
         type: 'image/jpeg',
       })
     }
+    // AC coefficients arrive in row order. Keep the preview under the
+    // block averages during the first 2 KiB of detail. Beyond that the
+    // JPEG alone usually has more detail and avoids another canvas pass.
+    function refresh(at, type) {
+      if (compact && at < cuts[1] && at - cuts[0] < 2048) {
+        const progress = (at - cuts[0]) / (cuts[1] - cuts[0])
+        schedule(async () => [
+          await fillRows(base, prefix(at), 255, progress),
+          type,
+          at,
+        ])
+      } else schedule(() => [prefix(at), type, at])
+    }
     // The low nibble counts complete JPEG scans. FG02 uses the high
     // nibble for additional APP15 detail segments, all within 4 KiB.
     // FG03 adds four verified row limits to the index instead of crops.
@@ -237,7 +250,7 @@ export async function stream(
           cuts[next] - at > (compact ? 128 : 768)
         ) {
           lastRefresh = at
-          schedule(() => [prefix(at), 'rows', at])
+          refresh(at, 'rows')
           continue
         }
       }
@@ -250,7 +263,7 @@ export async function stream(
             through,
           ]
         })
-      } else if (through) schedule(() => [prefix(through), 'scan', through])
+      } else if (through) refresh(through, 'scan')
     }
     finished = true
     if (!cuts || size <= cuts.at(-1))
@@ -308,23 +321,45 @@ async function decode(blob) {
   }
 }
 
-// The image dimensions are known once the JPEG header has arrived.
-// Reuse the preview beneath the verified rows and soften the joining edge.
-async function fillRows(preview, jpeg, rows) {
-  const photo = await decode(jpeg)
-  const scale = Math.min(1, 320 / Math.max(photo.width, photo.height))
-  const width = Math.max(1, Math.round(photo.width * scale))
-  const height = Math.max(1, Math.round(photo.height * scale))
-  const canvas = document.createElement('canvas')
+function makeCanvas(width, height) {
+  const canvas =
+    typeof OffscreenCanvas === 'function'
+      ? new OffscreenCanvas(width, height)
+      : document.createElement('canvas')
   canvas.width = width
   canvas.height = height
+  return canvas
+}
+
+function snapshot(canvas) {
+  return canvas.convertToBlob
+    ? canvas.convertToBlob()
+    : new Promise((resolve) => canvas.toBlob(resolve))
+}
+
+// The image dimensions are known once the JPEG header has arrived.
+// Reuse the preview beneath the verified rows and soften the joining edge.
+async function fillRows(preview, jpeg, rows, progress) {
+  const photo = await decode(jpeg)
+  const scale = Math.min(1, 640 / Math.max(photo.width, photo.height))
+  const width = Math.max(1, Math.round(photo.width * scale))
+  const height = Math.max(1, Math.round(photo.height * scale))
+  const canvas = makeCanvas(width, height)
   const ctx = canvas.getContext('2d')
   ctx.drawImage(photo, 0, 0, width, height)
   photo.close?.()
-  const stop = (height * rows) / 255
-  const fade = ctx.createLinearGradient(0, Math.max(0, stop - 16), 0, stop)
-  fade.addColorStop(0, 'black')
-  fade.addColorStop(1, 'transparent')
+  const fade = ctx.createLinearGradient(0, 0, 0, height)
+  const coarse = 'rgba(0,0,0,0.25)'
+  if (progress === undefined) {
+    const stop = rows / 255
+    fade.addColorStop(Math.max(0, stop - 0.06), coarse)
+    fade.addColorStop(stop, 'transparent')
+  } else {
+    // Byte fraction estimates vertical progress only approximately. Use
+    // a soft transition. The entire DC frame is valid at this point.
+    if (progress > 0) fade.addColorStop(Math.max(0, progress - 0.12), 'black')
+    fade.addColorStop(Math.min(1, progress + 0.12), coarse)
+  }
   ctx.globalCompositeOperation = 'destination-in'
   ctx.fillStyle = fade
   ctx.fillRect(0, 0, width, height)
@@ -332,18 +367,13 @@ async function fillRows(preview, jpeg, rows) {
   const bg = await decode(preview)
   ctx.drawImage(bg, 0, 0, width, height)
   bg.close?.()
-  return new Promise((resolve) => canvas.toBlob(resolve))
+  return snapshot(canvas)
 }
 
 function compositor(preview, width, height) {
   if (!width || !height || width > 320 || height > 320)
     throw new Error('Invalid preview size')
-  const canvas =
-    typeof OffscreenCanvas === 'function'
-      ? new OffscreenCanvas(width, height)
-      : document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
+  const canvas = makeCanvas(width, height)
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   const mask = new Float32Array(width * height)
   let base,
@@ -394,8 +424,6 @@ function compositor(preview, width, height) {
       }
       ctx.putImageData(frame, 0, 0)
     } else ctx.putImageData(base, 0, 0)
-    return canvas.convertToBlob
-      ? canvas.convertToBlob()
-      : new Promise((resolve) => canvas.toBlob(resolve))
+    return snapshot(canvas)
   }
 }
