@@ -5,6 +5,8 @@ import sharp from 'sharp'
 
 const script = fileURLToPath(new URL('./firstglimpse.scans', import.meta.url))
 
+const compact = fileURLToPath(new URL('./compact.scans', import.meta.url))
+
 // Optional build-time optimization. jpegtran copies quantized coefficients,
 // preserving the source without another lossy encode.
 export async function progressive(input, { jpegtran = 'jpegtran' } = {}) {
@@ -15,7 +17,13 @@ export async function progressive(input, { jpegtran = 'jpegtran' } = {}) {
   const data = await new Promise((resolve, reject) => {
     const job = execFile(
       jpegtran,
-      ['-copy', 'all', '-optimize', '-scans', script],
+      [
+        '-copy',
+        'all',
+        '-optimize',
+        '-scans',
+        info.width * info.height < 320000 ? compact : script,
+      ],
       {
         encoding: 'buffer',
         maxBuffer: Math.max(1024 * 1024, original.length * 2),

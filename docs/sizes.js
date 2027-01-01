@@ -9,12 +9,12 @@ const photos = {
       },
       {
         "cap": 1024,
-        "focused": 992,
+        "focused": 1022,
         "uniform": 1022
       },
       {
         "cap": 2048,
-        "focused": 2036,
+        "focused": 2024,
         "uniform": 2022
       },
       {
@@ -24,7 +24,7 @@ const photos = {
       },
       {
         "cap": 8192,
-        "focused": 8118,
+        "focused": 8186,
         "uniform": 8108
       },
       {
@@ -40,12 +40,12 @@ const photos = {
     "sizes": [
       {
         "cap": 512,
-        "focused": 508,
+        "focused": 512,
         "uniform": 510
       },
       {
         "cap": 1024,
-        "focused": 1000,
+        "focused": 942,
         "uniform": 1006
       },
       {
@@ -76,12 +76,12 @@ const photos = {
     "sizes": [
       {
         "cap": 512,
-        "focused": 504,
+        "focused": 506,
         "uniform": 500
       },
       {
         "cap": 1024,
-        "focused": 982,
+        "focused": 980,
         "uniform": 1008
       },
       {
@@ -101,7 +101,7 @@ const photos = {
       },
       {
         "cap": 16384,
-        "focused": 16286,
+        "focused": 16376,
         "uniform": 16068
       }
     ],
@@ -112,12 +112,12 @@ const photos = {
     "sizes": [
       {
         "cap": 512,
-        "focused": 488,
+        "focused": 502,
         "uniform": 496
       },
       {
         "cap": 1024,
-        "focused": 1010,
+        "focused": 962,
         "uniform": 950
       },
       {
@@ -148,12 +148,12 @@ const photos = {
     "sizes": [
       {
         "cap": 512,
-        "focused": 490,
+        "focused": 500,
         "uniform": 460
       },
       {
         "cap": 1024,
-        "focused": 990,
+        "focused": 1000,
         "uniform": 952
       },
       {
@@ -184,22 +184,22 @@ const photos = {
     "sizes": [
       {
         "cap": 512,
-        "focused": 502,
+        "focused": 506,
         "uniform": 502
       },
       {
         "cap": 1024,
-        "focused": 998,
+        "focused": 986,
         "uniform": 1008
       },
       {
         "cap": 2048,
-        "focused": 2028,
+        "focused": 2048,
         "uniform": 2028
       },
       {
         "cap": 4096,
-        "focused": 4076,
+        "focused": 4046,
         "uniform": 4076
       },
       {

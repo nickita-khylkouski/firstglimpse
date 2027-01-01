@@ -275,7 +275,7 @@ function playRecording() {
   movie.hidden = false
   $('tryLive').textContent = 'Try a live download'
   $('caption').textContent =
-    'Version 0.2 and 0.3 in Chrome at 4 KiB/s each. Speed changes are marked.'
+    'Chrome at 4 KiB/s per photo. The middle image uses a 1 KiB WebP while the full file loads.'
   movie.currentTime = 0
   movie.play().catch(() => {})
 }

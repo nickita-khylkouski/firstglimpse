@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { refine } from './refine.js'
+import { refine, safeRows } from './refine.js'
 import { preview } from './encode.js'
 import { progressive } from './progressive.js'
 
@@ -46,7 +46,7 @@ export async function pack(
 ) {
   const source = typeof input === 'string' ? await readFile(input) : input
   if (
-    ['FG01', 'FG02'].includes(source.subarray(6, 10).toString()) &&
+    ['FG01', 'FG02', 'FG03'].includes(source.subarray(6, 10).toString()) &&
     source.readUInt32BE(0) === 0xffd8ffef
   )
     throw new TypeError('This JPEG is already packed')
@@ -59,7 +59,12 @@ export async function pack(
     if (!last || n - last >= Math.max(1600, last * 0.36)) cuts.push(n)
   }
   if (!cuts.length) throw new TypeError('No usable intermediate JPEG scans')
-  const header = Buffer.alloc(11 + 4 * cuts.length)
+  // Short scans need only a four-byte map of valid JPEG row heights.
+  // Store it ahead of the thumbnail so the entire first frame stays in budget.
+  const compact =
+    details && bytes === 1024 && cuts[0] >= 1200 && cuts[0] <= 4096
+  const header = Buffer.alloc(11 + 4 * cuts.length + (compact ? 4 : 0))
+  if (compact) (await safeRows(photo, cuts[0])).copy(header, header.length - 4)
   if (!Number.isInteger(bytes) || bytes < header.length + 512 || bytes > 65536)
     throw new RangeError(
       'Preview budget must include 512 image bytes and the scan index',
@@ -77,7 +82,7 @@ export async function pack(
     end += patch.length
     return end
   })
-  header.write(steps.length ? 'FG02' : 'FG01', 6)
+  header.write(compact ? 'FG03' : steps.length ? 'FG02' : 'FG01', 6)
   header[10] = cuts.length | (steps.length << 4)
   const offsets = cuts.map((n) => n + end - 2)
   offsets.forEach((n, i) => header.writeUInt32BE(n, 11 + 4 * i))

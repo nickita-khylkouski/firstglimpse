@@ -3,12 +3,20 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { chromium, webkit } from 'playwright'
+import sharp from 'sharp'
 import { pack } from '../pack.js'
 
 const { data, first, steps, offsets } = await pack('docs/images/eagle.jpg', {
   jpegtran: process.env.JPEGTRAN,
 })
 const legacy = await pack('docs/images/eagle.jpg', { details: false })
+const compact = await pack(
+  await sharp('docs/images/golden.jpg')
+    .resize(460)
+    .jpeg({ progressive: true, quality: 82 })
+    .toBuffer(),
+  { jpegtran: process.env.JPEGTRAN },
+)
 const broken = Buffer.from(data)
 broken.writeUInt16BE(4096, first + 2)
 const module = await readFile('stream.js')
@@ -106,6 +114,31 @@ try {
         960,
       )
       assert.equal(await page.evaluate(() => framesSeen.at(-1).type), 'full')
+      await page.evaluate(() => {
+        framesSeen.length = 0
+        start()
+      })
+      const second = await current()
+      second.write(compact.data.subarray(0, compact.first))
+      await page.waitForFunction(() => framesSeen[0]?.type === 'preview')
+      const checkpoint =
+        compact.first +
+        Math.floor(((compact.offsets[0] - compact.first) * 4) / 5)
+      second.write(compact.data.subarray(compact.first, checkpoint))
+      await page.waitForFunction(
+        (n) =>
+          framesSeen.at(-1)?.type === 'rows' && framesSeen.at(-1).bytes === n,
+        checkpoint,
+      )
+      second.end(compact.data.subarray(checkpoint))
+      assert.ok(await page.evaluate(() => result))
+      assert.equal(
+        await page.evaluate(async () => {
+          await img.decode()
+          return img.naturalWidth
+        }),
+        460,
+      )
       assert.ok(await page.evaluate(() => stream(img, '/legacy')))
       for (const url of ['/invalid', '/truncated', '/nothing', '/broken']) {
         assert.ok(

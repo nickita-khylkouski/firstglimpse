@@ -5,22 +5,29 @@ import { pack } from './pack.js'
 
 const args = process.argv.slice(2)
 const packed = args[0] === '--pack'
-if (packed) args.shift()
-const [input, output, budget = '1024', region, ...extra] = args
+const thumbnail = args[0] === '--thumbnail'
+if (packed || thumbnail) args.shift()
+const [input, output, budget = thumbnail ? '4096' : '1024', region, ...extra] =
+  args
 try {
   if (
     !input ||
     !output ||
     extra.length ||
+    (thumbnail && region !== undefined) ||
     (region !== undefined && region.split(',').length !== 4)
   )
     throw new Error(
-      'Usage: firstglimpse [--pack] input.jpg output [bytes] [centerX,centerY,width,height]',
+      'Usage: firstglimpse [--pack | --thumbnail] input.jpg output [bytes] [centerX,centerY,width,height]',
     )
   const [x, y, width, height] = region?.split(',').map(Number) ?? []
   const options = {
     bytes: Number(budget),
-    focus: region === undefined ? 'auto' : { x, y, width, height },
+    focus: thumbnail
+      ? null
+      : region === undefined
+        ? 'auto'
+        : { x, y, width, height },
   }
   const result = packed
     ? await pack(input, { ...options, jpegtran: process.env.JPEGTRAN })
@@ -33,7 +40,9 @@ try {
       ' region updates, ' +
       result.offsets.length +
       ' intermediate scans'
-    : result.focus.method + ' focus'
+    : thumbnail
+      ? 'standalone WebP'
+      : result.focus.method + ' focus'
   console.log(result.bytes + ' bytes, ' + detail + ' → ' + output)
 } catch (error) {
   console.error(error.message)

@@ -42,7 +42,7 @@ async function candidate(source, left, top, width, height, budget, size) {
 // measuring its decoded contribution over the current composite, including
 // any overlap with earlier updates.
 export async function refine(photo, preview, firstScan) {
-  const budget = Math.min(680, Math.floor(photo.length * 0.012))
+  const budget = Math.min(680, Math.floor(photo.length * 0.01))
   if (budget < 160) return []
   const { data, info: raw } = await sharp(photo)
     .rotate()
@@ -74,6 +74,8 @@ export async function refine(photo, preview, firstScan) {
   const options = []
   for (const [scale, size, grid] of [
     [0.34, 110, 5],
+    [0.4, 80, 3],
+    [0.27, 88, 4],
     [0.46, 136, 4],
     [0.56, 84, 2],
     [0.56, 104, 2],
@@ -144,7 +146,7 @@ export async function refine(photo, preview, firstScan) {
 // A premature EOI may produce gray padding. Keep only the leading rows that
 // match the complete first scan and leave a further margin for decoder variation.
 // The four checkpoints cost one byte each. Skip rotated or oversized sources.
-async function safeRows(photo, firstScan) {
+export async function safeRows(photo, firstScan) {
   const rows = Buffer.alloc(4)
   const meta = await sharp(photo).metadata()
   if ((meta.orientation ?? 1) !== 1 || meta.width * meta.height > 12000000)

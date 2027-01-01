@@ -81,3 +81,27 @@ test('every comparison uses the exact JPEG prefix and counts both WebPs', async 
     }
   }
 })
+
+test('thumbnail mode produces the same capped, standalone WebP as the control', async (t) => {
+  const { execFile } = await import('node:child_process')
+  const { promisify } = await import('node:util')
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = await mkdtemp(join(tmpdir(), 'firstglimpse-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'tiny.webp')
+  const input = path('golden.jpg')
+  await promisify(execFile)(process.execPath, [
+    'cli.js',
+    '--thumbnail',
+    input,
+    file,
+  ])
+  const bytes = await readFile(file)
+  assert.ok(bytes.length <= 4096)
+  assert.deepEqual(
+    bytes,
+    (await preview(input, { bytes: 4096, focus: null })).data,
+  )
+})

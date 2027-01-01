@@ -103,3 +103,25 @@ test('custom budgets and short first scans stay lean', async () => {
   assert.deepEqual(packed.steps, [])
   assert.deepEqual(await rgb(small), await rgb(packed.data))
 })
+
+test('a compact frame uses four row limits and no extra WebP crops', async () => {
+  const card = await sharp(base)
+    .resize(460)
+    .jpeg({ progressive: true, quality: 82 })
+    .toBuffer()
+  const result = await pack(card, { jpegtran: process.env.JPEGTRAN })
+  const { data, first, steps, offsets } = result
+  assert.equal(data.subarray(6, 10).toString(), 'FG03')
+  assert.deepEqual(steps, [])
+  assert.ok(first <= 1024)
+  const start = 11 + 4 * offsets.length
+  const limits = [...data.subarray(start, start + 4)].filter(Boolean)
+  assert.ok(limits.length >= 2)
+  assert.ok(limits.every((n, i) => n > (limits[i - 1] || 0)))
+  assert.equal(
+    (await sharp(data.subarray(start + 4, first)).metadata()).format,
+    'webp',
+  )
+  assert.deepEqual(await rgb(data), await rgb(card))
+  await assert.rejects(pack(data), /already packed/)
+})

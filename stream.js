@@ -96,6 +96,7 @@ export async function stream(
       base,
       render,
       cursor,
+      compact = false,
       detailCount = 0
     const patches = []
     let rowIndex = 0,
@@ -108,6 +109,7 @@ export async function stream(
     }
     // The low nibble counts complete JPEG scans. FG02 uses the high
     // nibble for additional APP15 detail segments, all within 4 KiB.
+    // FG03 adds four verified row limits to the index instead of crops.
     const header = new Uint8Array(4096)
     const view = new DataView(header.buffer)
     for (;;) {
@@ -121,10 +123,11 @@ export async function stream(
       if (!cuts && size >= 35) {
         if (
           view.getUint32(0) !== 0xffd8ffef ||
-          ![0x46473031, 0x46473032].includes(view.getUint32(6))
+          ![0x46473031, 0x46473032, 0x46473033].includes(view.getUint32(6))
         )
           throw new TypeError('Expected a Firstglimpse packed JPEG')
         first = view.getUint16(4) + 4
+        compact = view.getUint32(6) === 0x46473033
         const count = header[10] & 15
         detailCount = header[10] >> 4
         if (
@@ -138,14 +141,19 @@ export async function stream(
         )
         if (
           !count ||
-          first <= 11 + count * 4 ||
+          first <= 11 + count * 4 + (compact ? 4 : 0) ||
+          (compact && first > 1024) ||
           cuts.some((n, i) => n <= (cuts[i - 1] || first))
         )
           throw new TypeError('Invalid scan index')
       }
       if (!cuts || size < first) continue
       if (!base) {
-        base = new Blob(parts).slice(11 + 4 * cuts.length, first, 'image/webp')
+        base = new Blob(parts).slice(
+          11 + 4 * cuts.length + (compact ? 4 : 0),
+          first,
+          'image/webp',
+        )
         cursor = first
         schedule(() => [base, 'preview', first])
       }
@@ -179,15 +187,22 @@ export async function stream(
         cursor = through
         schedule(async () => [await render(patches, count), 'detail', through])
       }
-      if (detailCount && patches.length === detailCount && size < cuts[0]) {
+      if (
+        (compact || detailCount) &&
+        patches.length === detailCount &&
+        size < cuts[0]
+      ) {
         while (rowIndex < 4) {
           const through =
             cursor + Math.floor(((cuts[0] - cursor) * (rowIndex + 1)) / 5)
           if (size < through) break
-          const rows = header[first + 16 + rowIndex++]
+          const rows =
+            header[(compact ? 11 + 4 * cuts.length : first + 16) + rowIndex++]
           if (!rows) continue
           schedule(async () => {
             const jpeg = prefix(through)
+            if (compact)
+              return [await fillRows(base, jpeg, rows), 'rows', through]
             return [
               await render(patches, detailCount, jpeg, rows),
               'rows',
@@ -201,16 +216,26 @@ export async function stream(
       // Once a complete DC image exists, an incomplete AC scan can
       // refine it directly. Limit extra decodes on fast connections.
       if (through) lastRefresh = through
-      if (detailCount && next > 0 && next < cuts.length && next <= 3) {
+      if (
+        (compact || detailCount) &&
+        next > 0 &&
+        next < cuts.length &&
+        next <= 3
+      ) {
         const step = Math.max(
-          1024 * next,
+          (compact ? 512 : 1024) * next,
           Math.ceil((cuts[next] - cuts[next - 1]) / 8),
         )
-        const at =
-          cuts[next - 1] + Math.floor((size - cuts[next - 1]) / step) * step
-        // With only a few new rows, a bare JPEG can erase sharper
-        // patches. Wait for at least 2 KiB of new detail before switching.
-        if (at > lastRefresh && at - cuts[0] >= 2048 && cuts[next] - at > 768) {
+        const at = compact
+          ? Math.floor(size / step) * step
+          : cuts[next - 1] + Math.floor((size - cuts[next - 1]) / step) * step
+        // Avoid replacing sharp patches until 2 KiB of JPEG detail
+        // is available. The compact path has no patches to preserve.
+        if (
+          at > lastRefresh &&
+          at - cuts[0] >= (compact ? 384 : 2048) &&
+          cuts[next] - at > (compact ? 128 : 768)
+        ) {
           lastRefresh = at
           schedule(() => [prefix(at), 'rows', at])
           continue
@@ -281,6 +306,33 @@ async function decode(blob) {
   } finally {
     URL.revokeObjectURL(image.src)
   }
+}
+
+// The image dimensions are known once the JPEG header has arrived.
+// Reuse the preview beneath the verified rows and soften the joining edge.
+async function fillRows(preview, jpeg, rows) {
+  const photo = await decode(jpeg)
+  const scale = Math.min(1, 320 / Math.max(photo.width, photo.height))
+  const width = Math.max(1, Math.round(photo.width * scale))
+  const height = Math.max(1, Math.round(photo.height * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  ctx.drawImage(photo, 0, 0, width, height)
+  photo.close?.()
+  const stop = (height * rows) / 255
+  const fade = ctx.createLinearGradient(0, Math.max(0, stop - 16), 0, stop)
+  fade.addColorStop(0, 'black')
+  fade.addColorStop(1, 'transparent')
+  ctx.globalCompositeOperation = 'destination-in'
+  ctx.fillStyle = fade
+  ctx.fillRect(0, 0, width, height)
+  ctx.globalCompositeOperation = 'destination-over'
+  const bg = await decode(preview)
+  ctx.drawImage(bg, 0, 0, width, height)
+  bg.close?.()
+  return new Promise((resolve) => canvas.toBlob(resolve))
 }
 
 function compositor(preview, width, height) {

@@ -1,15 +1,26 @@
 # Firstglimpse
 
-Show the subject of a photo in the first kilobyte, then sharpen the whole picture as the same JPEG downloads. Firstglimpse uses one image request. The finished file is a standard progressive JPEG.
+Choose a standalone WebP for a thumbnail or a progressive stream when the visitor needs the full photo. Both use a single image request.
 
-[Watch both downloads stop at 4 KiB](https://github.com/nickita-khylkouski/firstglimpse/releases/download/v0.3.0/firstglimpse-4KiB.mp4) · [Watch the full download](https://nickita.org/firstglimpse/loading.mp4) · [Try it live](https://nickita.org/firstglimpse/) · [Take the recognition test](https://nickita.org/firstglimpse/#test) · [Credits](CREDITS.md)
+[Watch all three methods](https://nickita.org/firstglimpse/loading.mp4) · [Try the demo](https://nickita.org/firstglimpse/) · [Take the recognition test](https://nickita.org/firstglimpse/#test) · [200-photo results](study/README.md) · [Credits](CREDITS.md)
 
-## Make a streaming image
+## Choose the right budget
 
-Install the tagged release on Node 20.9 or newer. Start with a progressive JPEG and choose a new output file.
+Install the tagged release on Node 20.9 or newer.
 
 ```sh
-npm install https://github.com/nickita-khylkouski/firstglimpse/releases/download/v0.3.0/firstglimpse-0.3.0.tgz
+npm install https://github.com/nickita-khylkouski/firstglimpse/releases/download/v0.4.0/firstglimpse-0.4.0.tgz
+```
+
+**For galleries and feeds**, try a 4 KiB thumbnail. It works in an ordinary `<img>` with no client script. The command searches for a resolution that fits the cap. Use a second link to the original if someone opens the photo.
+
+```sh
+npx firstglimpse --thumbnail photo.jpg tile.webp
+```
+
+**For a large photo on a slow connection**, the stream shows an initial preview within 1 KiB and uses subsequent bytes to sharpen it. The file finishes as a regular progressive JPEG. This can cost extra bytes and CPU. If you already have a progressive JPEG, run the following command with a new output path.
+
+```sh
 npx firstglimpse --pack photo.jpg photo.fg.jpg
 ```
 
@@ -19,14 +30,14 @@ For earlier detail, use the optional scan schedule tested in the demo. Install a
 JPEGTRAN=jpegtran npx firstglimpse --pack photo.jpg photo.fg.jpg
 ```
 
-Upload the packed JPEG unchanged. Copy `stream.js` from the package into your site's public directory. With a bundler, import from `firstglimpse/stream` instead.
+Upload the packed JPEG unchanged. Copy the prebuilt `stream.min.js` from the package into your site's public directory. It is about 2.9 kB gzipped, shared across images. With a bundler, import from `firstglimpse/stream` instead.
 
 ```html
 <img id="photo" width="960" height="768" alt="A bald eagle on a stump"
      style="max-width:100%;height:auto" data-glimpse="/photo.fg.jpg">
 <noscript><img src="/photo.fg.jpg" alt="A bald eagle on a stump"></noscript>
 <script type="module">
-  import { stream } from '/stream.js'
+  import { stream } from '/stream.min.js'
   const photo = document.querySelector('#photo')
   stream(photo).catch(() => { photo.src = photo.dataset.glimpse })
 </script>
@@ -50,7 +61,7 @@ console.log(result.first, result.steps, result.offsets, result.bytes)
 ```
 
 - `pack(pathOrBuffer, options)` counts the JPEG header, index and WebP toward the first-frame budget. The default is 1,024 bytes. The minimum is 512 plus 15–35 header bytes. The maximum is 65,536. The original's first scan must include all components. The scan index records up to six complete intermediate frames.
-- At the default budget, the encoder tries up to four region updates when the JPEG's first scan ends after 4 KiB. The cumulative byte offsets are in `result.steps`. Simple images can use fewer updates if the score stops improving. Pass `details: false` to retain the smaller 0.2 layout. Custom budgets also use that layout. Deploy the new reader before replacing your images. It accepts both formats.
+- At the default budget, the encoder tries up to four region updates when the JPEG's first scan ends after 4 KiB. The cumulative byte offsets are in `result.steps`. Simple images can use fewer updates if the score stops improving. Pass `details: false` to retain the smaller 0.2 layout. Custom budgets also use that layout. Deploy the new reader before replacing your images. It accepts 0.2 and 0.3 files. For short first scans of 1,200 to 4,096 bytes, the new compact format uses a four-byte row index in the first frame and skips extra crops.
 - `stream(img, url?, {signal, onFrame}?)` uses the URL or `data-glimpse`. It resolves to true on the final swap, returns false on cancellation or reuse, and rejects on errors. The last decoded frame stays visible. The optional callback receives `{type, bytes}` for `preview`, `detail`, `rows`, `scan` and `full` swaps. Each byte count identifies the file prefix used for that render. Network buffering and decode time can delay display. On a fast link the loader can skip intermediate frames.
 - Call `release(img)` from the same module when removing the image to cancel pending work and free its last object URL. A later stream on the same image supersedes the previous one. For below-the-fold images, start the fetch when the image is near the viewport.
 - Use a plain image without `srcset` or `picture`. The stream needs Fetch, readable response bodies and blob image URLs. Region updates also use a 2D canvas. Allow the origin in your site's fetch policy and allow `blob:` images. A separate CDN origin must permit CORS. Disable automatic recompression, metadata stripping and format negotiation for packed files.
@@ -58,13 +69,13 @@ console.log(result.first, result.steps, result.offsets, result.bytes)
 
 ### How it works
 
-The encoder tries six combinations of WebP quality, peripheral blur and sharpening. It searches for a resolution under the cap, decodes each candidate and scores local luminance similarity at a common display size. A local [pico.js](https://github.com/nenadmarkus/picojs) cascade gives priority to a prominent frontal face. Otherwise the encoder scores contrast across two scales and gives more weight to the rest of the scene. This can miss subjects, especially groups and profiles. Override the center and size with normalized fractions of the oriented image.
+The encoder tries multiple combinations of WebP quality, peripheral blur and sharpening for faces and manual regions. At 1 KiB or less a contrast-only detection keeps the entire scene in focus. It searches for a resolution under the cap, decodes each candidate and scores local luminance similarity at a common display size. A local [pico.js](https://github.com/nenadmarkus/picojs) cascade gives priority to a prominent frontal face. Otherwise the encoder scores contrast across two scales and gives more weight to the rest of the scene. This can miss subjects, especially groups and profiles. Override the center and size with normalized fractions of the oriented image.
 
 The preview and offsets sit in a JPEG APP15 segment. Each extra segment holds one small WebP crop. The encoder tries several crop sizes and resolutions. It decodes each option, feathers it onto the current picture, and scores the change across the entire frame, the subject and the center. It repeats the search after every selection so overlapping regions must add new information.
 
 While the first JPEG scan arrives, four bytes in the first crop identify how many rows matched a complete decode at each checkpoint, with a margin for decoder differences. The browser blends those rows into softer areas. Once a complete first scan exists, it can also decode partial detail scans by ending local copies of the received bytes. Failed intermediate decodes are skipped. The last swap uses the complete file. Ordinary JPEG readers skip the APP15 data.
 
-The optional scan script sends two low-frequency luminance coefficients early and progressively adds more detail without requantizing the photo. The inspiration was [Google's JPEG XL research](https://opensource.googleblog.com/2021/09/using-saliency-in-progressive-jpeg-xl-images.html).
+The optional scan schedule uses coarser initial detail below 320,000 pixels. It sends two low-frequency luminance coefficients early and progressively adds more detail without requantizing the photo. The inspiration was [Google's JPEG XL research](https://opensource.googleblog.com/2021/09/using-saliency-in-progressive-jpeg-xl-images.html).
 
 ### Standalone previews
 
@@ -77,7 +88,7 @@ npx firstglimpse city.jpg tower.webp 1024 0.31,0.46,0.22,0.82
 
 ## Reproduce the measurements
 
-In the [demo](https://nickita.org/firstglimpse/), **Watch it load** compares 0.2 and 0.3 in Chrome under a 4 KiB/s limit per image. **Try a live download** fetches the current packed photo at your actual speed. The slider and quiz are separate, fixed-budget experiments. They compare a standalone preview with an equal-length JPEG prefix or a uniform WebP under the same cap. Every slider position starts an independent comparison.
+In the [demo](https://nickita.org/firstglimpse/), **Watch it load** compares native progressive JPEG, streaming and a 4 KiB WebP thumbnail in Chrome under a 4 KiB/s limit per image. **Try a live download** fetches the current packed photo at your actual speed. The slider and quiz are separate, fixed-budget experiments. They compare a standalone preview with an equal-length JPEG prefix or a uniform WebP under the same cap. Every slider position starts an independent comparison.
 
 ```sh
 npm ci
@@ -90,10 +101,10 @@ npm run test:pace
 
 To rebuild the demo with the optimized scan layout, run `JPEGTRAN=jpegtran npm run build:demo`. The checked-in examples used IJG jpegtran 9f. Without that variable the builder keeps the existing progressive scans. Set the variable during testing to include the optional conversion test.
 
-The seven included 960 × 768 photos used 991–1,023 bytes for the first preview. All four updates fit by 3,705–3,791 bytes. The paced test sends 128-byte chunks at about 4 KiB/s per photo for the first 14 KiB, then accelerates. It reads back the decoded image in Chromium and WebKit, checks each early update increases whole-frame luminance SSIM at 320 px, and counts image requests. The file benchmark verifies identical final decoded pixels.
+On the seven 960 × 768 demo photos, all four region updates arrived by 3,763 bytes after an initial preview of 973–1,023 bytes. The paced test sends 128-byte chunks at about 4 KiB/s for the first 14 KiB and then accelerates. Chromium and WebKit each showed four increases in whole-frame luminance SSIM at 320 px on every photo. Each used one image request. The benchmark checks identical final decoded pixels.
 
-A separate Chrome run compared screenshots with the final picture at equal byte limits. Mean luminance SSIM across the seven photos rose from 0.712 in 0.2 to 0.830 in 0.3 at 4 KiB. At 12 KiB, 0.2 led by 0.021. By 16 KiB the difference was under 0.005. The new files added an average of 2,743 bytes over 0.2, bringing total payload overhead to 4.44% over the originals. Mean bytes through the first complete AC scan were 16,617 versus 23,520 for the originals.
+The seven packed files grew 3.65% over their source JPEGs, down from 4.44% in 0.3. The first complete AC scan took 18,980 bytes on average, later than 0.3 at 16,617 and earlier than the original JPEGs at 23,520. Some areas may sharpen sooner than others.
 
-Expect uneven sharpness around some subjects. Changes can be subtle between 4 and 12 KiB. The loader optimizes early previews and can finish later on the same connection. These measurements do not establish how quickly people recognize the photos.
+On [200 smaller photos](study/README.md), two classifiers recognized more subjects from the 0.4 stream at 4 KiB than from 0.3. A standalone 4 KiB WebP won by a wide margin at that budget. The stream makes sense when the first kilobyte matters and you need the complete photo anyway. These tests do not establish a human recognition speedup.
 
 MIT license for the code. See [credits](CREDITS.md) for photos.
