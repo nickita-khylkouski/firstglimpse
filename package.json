@@ -1,0 +1,27 @@
+{
+  "name": "firstglimpse",
+  "version": "0.1.0",
+  "description": "Byte-capped WebP previews that keep the subject in focus.",
+  "type": "module",
+  "exports": {
+    ".": "./browser.js",
+    "./encode": "./encode.js"
+  },
+  "bin": { "firstglimpse": "./cli.js" },
+  "files": ["browser.js", "cli.js", "encode.js", "detector.js"],
+  "repository": "github:nickita-khylkouski/firstglimpse",
+  "license": "MIT",
+  "engines": { "node": ">=20.9.0" },
+  "scripts": {
+    "build:demo": "node build-demo.js",
+    "test": "node --test test/*.test.js",
+    "test:browser": "node test/browser.js"
+  },
+  "dependencies": {
+    "face-detector-self-contained": "0.0.2",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  }
+}

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Firstglimpse · Photo loading experiment</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="icon" href="mark.svg" />
+    <script defer src="sizes.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="#compare"
+        ><img src="mark.svg" alt="" width="32" height="32" />Firstglimpse</a
+      >
+      <nav>
+        <a href="https://github.com/nickita-khylkouski/firstglimpse#readme"
+          >Get the library ↗</a
+        >
+        <a class="primary" href="#test" id="toggle">Test yourself</a>
+      </nav>
+    </header>
+    <main>
+      <section id="compare">
+        <div class="title">
+          <h1>What can you see in <span id="amount">1 KiB</span>?</h1>
+          <div class="switcher">
+            <button id="back" aria-label="Previous photo">←</button>
+            <span id="position"></span
+            ><button id="next" aria-label="Next photo">→</button>
+          </div>
+        </div>
+        <div class="pair">
+          <figure>
+            <figcaption>
+              <select id="baseline" aria-label="Comparison method">
+                <option value="jpeg">Progressive JPEG</option>
+                <option value="uniform">Whole-image WebP</option>
+              </select>
+              <span id="leftSize"></span>
+            </figcaption>
+            <div id="left" class="frame"></div>
+          </figure>
+          <figure>
+            <figcaption>
+              <strong>Firstglimpse</strong><span id="rightSize"></span>
+            </figcaption>
+            <div id="right" class="frame"></div>
+          </figure>
+        </div>
+        <div id="status" role="status"></div>
+        <div class="controls">
+          <div class="budget">
+            <input
+              type="range"
+              min="0"
+              max="5"
+              value="1"
+              id="limit"
+              aria-label="Image budget"
+            />
+            <div class="ticks" id="ticks"></div>
+          </div>
+          <button class="outline" id="reveal" aria-pressed="false">
+            See full photo
+          </button>
+        </div>
+        <footer>
+          <span id="method"></span>
+          <details>
+            <summary>How are bytes counted?</summary>
+            <p>
+              Each frame requests one file. The counter includes every byte of
+              that image file. Page code, HTTP headers and network overhead are
+              excluded. Changing a setting starts a new comparison.
+            </p>
+            <p>
+              The JPEG is cut off at exactly the size of the focused WebP. Gray
+              areas are missing scan data. Some browsers reject incomplete
+              JPEGs. Switch to whole-image WebP to compare two complete previews
+              made with the same encoder, quality and byte cap.
+            </p>
+            <p>
+              Firstglimpse softens the background before compression. The small
+              preview is a separate download if you later load the full photo.
+              Each slider stop is independent.
+              <a
+                href="https://github.com/nickita-khylkouski/firstglimpse/blob/main/CREDITS.md"
+                >Photo credits ↗</a
+              >
+            </p>
+          </details>
+        </footer>
+      </section>
+      <section id="quiz" hidden></section>
+    </main>
+  </body>
+</html>
