@@ -275,7 +275,7 @@ function playRecording() {
   movie.hidden = false
   $('tryLive').textContent = 'Try a live download'
   $('caption').textContent =
-    'Chrome · 4 KiB/s each · SSIM measures similarity to the full photo. 1.000 is a match.'
+    'Chrome · 4 KiB/s each · Higher lines mean a closer match to the full photo.'
   movie.currentTime = 0
   movie.play().catch(() => {})
 }
