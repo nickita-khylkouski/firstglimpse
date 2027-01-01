@@ -8,7 +8,9 @@ export function graph(samples, now) {
   const time = Math.min(samples.at(-1)[0], Math.max(0, now))
   const x = (t) =>
     (164 + (1628 * Math.log1p(2 * t)) / Math.log1p(2 * end)).toFixed(2)
-  const y = (score) => (148 - (score - 0.5) * 250).toFixed(2)
+  // Both clips use the same fixed scale, independent of future frames.
+  const floor = 0.65
+  const y = (score) => (23 + ((1 - score) * 125) / (1 - floor)).toFixed(2)
   const head = x(time)
   const ticks = [0, 0.25, 0.5, 1, 2, 4, 8, 16, 24].filter((t) => t <= end)
   const grid = ticks

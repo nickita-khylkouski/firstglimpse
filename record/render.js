@@ -9,7 +9,8 @@ import { graph, graphHeight } from './graph.js'
 const columns = [0, 1, 2]
 const photos = ['golden', 'eagle']
 const fps = 30
-const dir = '.work/record/'
+const short = process.argv.includes('--checkpoint')
+const dir = short ? '.work/checkpoint/' : '.work/record6/'
 const gray = (file, i) =>
   sharp(file)
     .extract({ left: 6 + 606 * i, top: 54, width: 600, height: 480 })
@@ -19,18 +20,14 @@ const gray = (file, i) =>
     .toBuffer()
 for (const name of photos) {
   const { frames, start } = JSON.parse(fs.readFileSync(dir + name + '.json'))
-  // Use each full JPEG as rendered by its own loading path. For the
-  // standalone WebP, use the source JPEG at the WebP's screen position.
+  // Compare every column with the original rendered at the same position.
   const reference = await Promise.all(
-    columns.map((i) =>
-      gray(i === 2 ? dir + name + '-reference.png' : frames.at(-1)[0], i),
-    ),
+    columns.map((i) => gray(dir + name + '-reference.png', i)),
   )
-  for (const i of [0, 1]) {
-    const original = await gray(dir + name + '-reference.png', i)
-    if (similarity(reference[i], original, 320).whole < 0.995)
-      throw Error('Incomplete JPEG')
-  }
+  if (
+    similarity(reference[1], await gray(frames.at(-1)[0], 1), 320).whole < 0.995
+  )
+    throw Error('Incomplete JPEG')
   const blank = await gray(frames[0][0], 0)
   if (!blank.every((x) => x === blank[0]))
     throw Error('Waiting frame must be empty')
@@ -82,12 +79,17 @@ async function make(short) {
           elapsed: time - start,
         })
       }
-      if (speed !== 1) tags.push([from, timeline.length - 1, speed])
+      if (speed !== 1)
+        tags.push([
+          from,
+          timeline.length - 1,
+          a === 1 ? '4 KiB hold' : speed + '×',
+        ])
     }
     if (short) {
-      segment(-0.02, 1.55, 0.25)
-      segment(1.55, 3.85, 1)
-      segment(3.85, end - 0.75, 10)
+      segment(-0.02, 1, 0.25)
+      segment(1, 1.8, 0.25)
+      segment(1.8, end - 0.75, 8)
       segment(end - 0.75, end + 2.15, 1)
     } else segment(-0.3, end + 1.7, 1)
     console.log(name, end, timeline.length / fps)
@@ -101,7 +103,7 @@ async function make(short) {
         font +
         "':text='" +
         s +
-        "×':fontcolor=0x8be6d0:fontsize=24:x=873:y=16:enable='between(n," +
+        "':fontcolor=0x8be6d0:fontsize=24:x=873:y=16:enable='between(n," +
         a +
         ',' +
         b +
@@ -113,7 +115,7 @@ async function make(short) {
     ])
     .join(',')
   const file =
-    dir + 'firstglimpse-graph-' + (short ? 'demo' : 'real-time') + '.mp4'
+    dir + 'firstglimpse-v6-' + (short ? 'demo' : 'real-time') + '.mp4'
   const ff = spawn(
     process.env.FFMPEG || 'ffmpeg',
     [
@@ -172,5 +174,4 @@ async function make(short) {
   if ((await done)[0] !== 0) throw new Error('encoder failed')
   console.log(file, fs.statSync(file).size)
 }
-await make(true)
-await make(false)
+await make(short)

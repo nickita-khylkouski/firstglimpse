@@ -1,7 +1,9 @@
+import sharp from 'sharp'
 import { prepare } from './encode.js'
 import { pack } from './pack.js'
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
 
+sharp.concurrency(1)
 const caps = [512, 1024, 2048, 4096, 8192, 16384]
 const photos = {}
 for (const name of [
@@ -16,7 +18,10 @@ for (const name of [
   const path = 'docs/images/' + name
   const original = await readFile(path + '.jpg')
   const auto = await prepare(original)
-  const packed = await pack(original, { jpegtran: process.env.JPEGTRAN })
+  const packed = await pack(original, {
+    details: 'bands',
+    jpegtran: process.env.JPEGTRAN,
+  })
   await writeFile(path + '-packed.jpg', packed.data)
   const uniform = await prepare(original, { focus: null })
   const entry = (photos[name] = { full: original.length, sizes: [] })

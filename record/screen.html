@@ -47,7 +47,7 @@
     height: 100%;
     color: transparent;
   }
-  #jpeg h2 {
+  #avif h2 {
     color: #b7d5ff;
   }
   #stream h2 {
@@ -61,7 +61,7 @@
   <script type="module">
     import { stream } from '/stream.js'
     const lanes = [
-      ['jpeg', 'Progressive JPEG'],
+      ['avif', '4 KiB AVIF'],
       ['stream', 'Firstglimpse'],
       ['card', '4 KiB WebP'],
     ]
@@ -93,7 +93,7 @@
     }
     window.start = async () => {
       await Promise.all([
-        load('jpeg', '/ordinary.jpg'),
+        load('avif', '/card.avif'),
         load('card', '/card.webp'),
         stream(photo('stream'), '/packed.jpg', {
           onFrame({ type, bytes }) {

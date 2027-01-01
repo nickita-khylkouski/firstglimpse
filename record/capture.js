@@ -1,7 +1,11 @@
+import { control } from '../study/control.js'
 import fs from 'node:fs'
 import http from 'node:http'
 import { chromium } from 'playwright'
 import { setTimeout as wait } from 'node:timers/promises'
+// Capture the continuous run separately from the short comparison,
+// which stops the server at the exact image budget for 800 ms.
+const checkpoint = process.argv.includes('--checkpoint')
 const browser = await chromium.launch({
   channel: 'chrome',
   args: [
@@ -13,10 +17,12 @@ const browser = await chromium.launch({
 })
 try {
   for (const name of ['golden', 'eagle']) {
-    const folder = '.work/record/' + name
+    const folder = (checkpoint ? '.work/checkpoint/' : '.work/record6/') + name
     const photo = fs.readFileSync('docs/images/' + name + '.jpg'),
       thumb = fs.readFileSync('docs/images/' + name + '-packed.jpg')
-    const card = fs.readFileSync('docs/images/' + name + '-4096-uniform.webp')
+    // Apply the same pre-sharpening as the stream to both standalone files.
+    const card = await control(photo, 'webp', true)
+    const avif = await control(photo, 'avif', true)
     const session = {}
     let t0, updates, interval
     function send(key, bytes, buffer) {
@@ -30,15 +36,17 @@ try {
       if (next === buffer.length) s.res.end()
     }
     function tick() {
-      const now = performance.now(),
-        a = Math.floor((now - t0) * 4.096)
-      send('/ordinary.jpg', a, photo)
+      const now = performance.now()
+      const elapsed = now - t0
+      const hold = checkpoint ? Math.min(800, Math.max(0, elapsed - 1000)) : 0
+      const a = Math.floor((elapsed - hold) * 4.096)
+      send('/card.avif', a, avif)
       send('/card.webp', a, card)
       send('/packed.jpg', a, thumb)
       updates.write(
         'data: ' +
           JSON.stringify([
-            session['/ordinary.jpg'].count,
+            session['/card.avif'].count,
             session['/packed.jpg'].count,
             session['/card.webp'].count,
             now - t0,
@@ -67,14 +75,18 @@ try {
         res.write(': live\n\n')
         return
       }
-      if (!['/ordinary.jpg', '/packed.jpg', '/card.webp'].includes(key)) {
+      if (!['/card.avif', '/packed.jpg', '/card.webp'].includes(key)) {
         res.writeHead(404)
         return res.end()
       }
       const preview = key === '/packed.jpg'
       res.setHeader(
         'Content-Type',
-        key === '/card.webp' ? 'image/webp' : 'image/jpeg',
+        key === '/card.webp'
+          ? 'image/webp'
+          : preview
+            ? 'image/jpeg'
+            : 'image/avif',
       )
       res.setHeader(
         'Content-Length',
@@ -82,12 +94,12 @@ try {
           ? thumb.length
           : key === '/card.webp'
             ? card.length
-            : photo.length,
+            : avif.length,
       )
       res.flushHeaders()
       session[key] = { res, count: 0 }
       if (
-        session['/ordinary.jpg'] &&
+        session['/card.avif'] &&
         session['/packed.jpg'] &&
         session['/card.webp'] &&
         !t0

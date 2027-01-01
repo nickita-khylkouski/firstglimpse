@@ -1,4 +1,44 @@
-# How much of the full photo is visible?
+# What fits in 4 KiB?
+
+Version 0.6, using `--pack-4k`. These are 50 fresh Imagenette validation photos, five from each class. We fixed the encoder before this run. The earlier 200-photo comparison, a development set and a 100-photo pilot with a different preview are excluded. The [raw results](formats.csv) name every input. Run `node study/format-results.js` to check the budgets and recompute the table.
+
+| Method | Mean image bytes | Mean SSIM ↑ | RGB error ↓ | Firstglimpse wins |
+| --- | ---: | ---: | ---: | ---: |
+| Original quality-36 WebP | 3,911 | 0.87430 | 9.958 | 50/50 |
+| Best of five WebPs | 4,059 | 0.88347 | 9.121 | 46/50 |
+| MozJPEG | 4,007 | 0.86155 | 10.535 | 50/50 |
+| JPEG XL | 4,040 | 0.84452 | 10.517 | 49/50 |
+| AVIF | 3,971 | 0.90464 | 8.089 | 0/50 |
+| Firstglimpse | 4,074 | 0.89363 | 9.426 | — |
+
+The stream averaged 0.72321, 0.76527, 0.81183 and 0.89363 SSIM at 1, 2, 3 and 4 KiB. The first frame used 708–791 bytes. The fourth refinement finished at 4,043–4,088 bytes, counting the JPEG header, index, preview and all four segments. The complete file grew from 26,166 to 30,361 bytes on average (+16.03%). Both Sharp and Chrome checks verified the final image against its source.
+
+The best WebP had lower mean RGB error. AVIF won on both metrics. Firstglimpse also uses AV1, spending some of the budget on a separate early preview and independently decodable sections. A promising next experiment is to reuse the early image as a predictor for later detail. The current implementation can leave visible horizontal boundaries even at 4 KiB. In this run, 150 of 200 sections reused the early preview colors. All 50 previews used AV1.
+
+We also measured seams directly. For each of three joins we took the mean absolute RGB change between adjacent rows at the join and subtracted the average of the changes immediately above and below it. On a 0–255 scale the excess averaged 3.46 for Firstglimpse and 0.46 for the selected WebP at the same positions. The CSV includes this diagnostic for every encoding. Blending only the edges that show a discontinuity is another candidate for testing. A strong 4 KiB frame can also stay visible for seconds while the reader waits for a sharper JPEG scan.
+
+## Measurement
+
+- Use the [Imagenette 320 validation split](https://github.com/fastai/imagenette), indices 36 through 40 inclusive in each class after the seeded shuffle described below. Auto-orient, convert to sRGB and re-encode once as progressive JPEG quality 82. All methods start with this same file.
+- For each standalone format, search quality 1–99 by binary search at up to 320 pixels on the long side. Reduce dimensions if no quality fits. Test both plain and mildly sharpened input. Use Sharp 0.35.6 with WebP effort 5, MozJPEG or AVIF effort 7 with 4:2:0 chroma. Use @jsquash/jxl 2.0.0 at effort 5, decode with its WASM decoder and pass the decoded pixels through lossless PNG to Chrome. Charge the JXL file size. Add the old quality-36 resolution search and unsharpened 256 and 224 pixel searches for WebP.
+- For each photo, give each competing format its highest measured SSIM across those options. Use that same selection for bytes and RGB root mean squared error on a 0–255 scale. These are specific encoder settings. Other encoders and more extensive searches could improve them.
+- In Chrome, feed each completed prefix to the real reader, await its frame callback and capture the last available frame at each budget. Draw each method at source dimensions, then downsample to fit 320 × 320. Measure whole-frame luminance SSIM on non-overlapping 8 × 8 windows. Shifting the grid down four rows to cross horizontal boundaries and reselecting each competitor still gives 46/50 against WebP. The test measures structural similarity after decode. It excludes network timing, script bytes and human recognition. The shared reader costs about 3.8 kB gzipped on a cold page.
+
+## Run the 50-photo comparison
+
+From the project root with Chrome, Node dependencies and IJG jpegtran 9f installed, set `VAL` to the validation directory. The committed CSV supplies the exact sample.
+
+```sh
+mkdir -p .work/formats
+node -e "const fs=require('node:fs');fs.writeFileSync('.work/formats/set.json',JSON.stringify(fs.readFileSync('study/formats.csv','utf8').trim().split('\n').slice(1).map(s=>s.split(',')[0])))"
+node study/controls.js "$VAL" .work/formats
+node study/tune-controls.js .work/formats
+JPEGTRAN=jpegtran node study/pack.js .work/formats
+node study/compare.js .work/formats
+node study/format-results.js .work/formats/formats.csv
+```
+
+# Earlier study of versions 0.4 and 0.5
 
 Mean whole-image luminance SSIM across the same 200 photographs at each cumulative image budget. Higher is closer to the complete source JPEG. The last three columns count photographs where 0.5 improved, declined or tied against 0.4.
 
@@ -18,7 +58,7 @@ The 0.5 preview search used a separate set of larger photos. The 200-image resul
 
 # What can a classifier identify while the photo loads?
 
-The fixed WebP wins when the entire image budget is 4 KiB. The stream trades some of that quality for an earlier view and an eventual full-resolution JPEG. The 1 KiB WebP is a strong baseline. The small differences between it and the 4 KiB stream are inconclusive.
+In the 0.3 and 0.4 classifier tests, the fixed WebP wins when the entire image budget is 4 KiB. The stream trades some of that quality for an earlier view and an eventual full-resolution JPEG. The 1 KiB WebP is a strong baseline. The small differences between it and the 4 KiB stream are inconclusive.
 
 Correct top-1 predictions out of 200 photos, using all 1,000 ImageNet classes
 

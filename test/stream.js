@@ -151,6 +151,30 @@ try {
         }),
         460,
       )
+      // A good 4 KiB preview can beat every intermediate JPEG scan.
+      // Remove the optional scan index without changing the actual image.
+      const full = await readFile('docs/images/eagle-packed.jpg')
+      const skip = 4 * (full[10] & 7)
+      const noScans = Buffer.concat([
+        full.subarray(0, 11),
+        full.subarray(11 + skip),
+      ])
+      noScans[10] &= 0xf8
+      noScans.writeUInt16BE(full.readUInt16BE(4) - skip, 4)
+      let last = noScans.readUInt16BE(4) + 4
+      for (let i = 0; i < 4; i++) last += 2 + noScans.readUInt16BE(last + 2)
+      assert.ok(last <= 4096)
+      await page.evaluate(() => {
+        framesSeen.length = 0
+        start()
+      })
+      const third = await current()
+      third.write(noScans.subarray(0, last))
+      await page.waitForFunction((n) => framesSeen.at(-1)?.bytes === n, last)
+      assert.equal(await page.evaluate(() => framesSeen.at(-1).type), 'detail')
+      third.end(noScans.subarray(last))
+      assert.ok(await page.evaluate(() => result))
+      assert.equal(await page.evaluate(() => framesSeen.at(-1).type), 'full')
       assert.ok(await page.evaluate(() => stream(img, '/legacy')))
       for (const url of ['/invalid', '/truncated', '/nothing', '/broken']) {
         assert.ok(

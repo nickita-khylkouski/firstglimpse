@@ -65,6 +65,7 @@ export function similarity(a, b, width, focus) {
       }
     }
   return {
+    ...(focus ? { weight } : {}),
     whole: total / area,
     subject: weight ? local / weight : total / area,
   }

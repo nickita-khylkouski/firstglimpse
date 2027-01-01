@@ -275,7 +275,7 @@ function playRecording() {
   movie.hidden = false
   $('tryLive').textContent = 'Try a live download'
   $('caption').textContent =
-    'Chrome · 4 KiB/s each · Higher lines mean a closer match to the full photo.'
+    'Chrome · 4 KiB/s each · Brief hold at 4 KiB · Higher lines mean a closer match.'
   movie.currentTime = 0
   movie.play().catch(() => {})
 }

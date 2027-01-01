@@ -1,3 +1,4 @@
+import { packBands } from './bands.js'
 import { readFile } from 'node:fs/promises'
 import { refine, safeRows } from './refine.js'
 import { preview } from './encode.js'
@@ -42,16 +43,32 @@ export function scanEnds(jpeg) {
 // and refinements without parsing arbitrary JPEG metadata in the browser.
 export async function pack(
   input,
-  { bytes = 1024, focus, jpegtran, details = true } = {},
+  {
+    details = true,
+    bytes = details === 'bands' ? 4096 : 1024,
+    focus,
+    jpegtran,
+  } = {},
 ) {
   const source = typeof input === 'string' ? await readFile(input) : input
   if (
-    ['FG01', 'FG02', 'FG03'].includes(source.subarray(6, 10).toString()) &&
+    ['FG01', 'FG02', 'FG03', 'FG04'].includes(
+      source.subarray(6, 10).toString(),
+    ) &&
     source.readUInt32BE(0) === 0xffd8ffef
   )
     throw new TypeError('This JPEG is already packed')
   const photo = jpegtran ? await progressive(source, { jpegtran }) : source
   const ends = scanEnds(photo)
+  if (details === 'bands') {
+    if (bytes !== 4096)
+      throw new RangeError('Band mode uses a fixed 4 KiB budget')
+    const packed = await packBands(photo, ends, focus)
+    if (packed) return packed
+    // Panoramas and very small photos have no room for four bands.
+    bytes = 1024
+    details = false
+  }
   const cuts = []
   for (const n of ends) {
     const last = cuts.at(-1) || 0

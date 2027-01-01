@@ -97,6 +97,7 @@ export async function stream(
       render,
       cursor,
       compact = false,
+      bands = false,
       detailCount = 0
     const patches = []
     let rowIndex = 0,
@@ -122,6 +123,7 @@ export async function stream(
     }
     // The low nibble counts complete JPEG scans. FG02 uses the high
     // nibble for additional APP15 detail segments, all within 4 KiB.
+    // FG04 uses bit 3 to signal an AV1 seed and has four AV1 bands.
     // FG03 adds four verified row limits to the index instead of crops.
     const header = new Uint8Array(4096)
     const view = new DataView(header.buffer)
@@ -136,24 +138,29 @@ export async function stream(
       if (!cuts && size >= 35) {
         if (
           view.getUint32(0) !== 0xffd8ffef ||
-          ![0x46473031, 0x46473032, 0x46473033].includes(view.getUint32(6))
+          ![0x46473031, 0x46473032, 0x46473033, 0x46473034].includes(
+            view.getUint32(6),
+          )
         )
           throw new TypeError('Expected a Firstglimpse packed JPEG')
         first = view.getUint16(4) + 4
         compact = view.getUint32(6) === 0x46473033
-        const count = header[10] & 15
+        bands = view.getUint32(6) === 0x46473034
+        const count = header[10] & (bands ? 7 : 15)
         detailCount = header[10] >> 4
         if (
           count > 6 ||
           detailCount > 4 ||
-          (detailCount && (view.getUint32(6) !== 0x46473032 || first > 1024))
+          (bands && detailCount !== 4) ||
+          (detailCount &&
+            ((!bands && view.getUint32(6) !== 0x46473032) || first > 1024))
         )
           throw new TypeError('Invalid packed header')
         cuts = Array.from({ length: count }, (_, i) =>
           view.getUint32(11 + 4 * i),
         )
         if (
-          !count ||
+          (!count && !bands) ||
           first <= 11 + count * 4 + (compact ? 4 : 0) ||
           (compact && first > 1024) ||
           cuts.some((n, i) => n <= (cuts[i - 1] || first))
@@ -162,27 +169,76 @@ export async function stream(
       }
       if (!cuts || size < first) continue
       if (!base) {
-        base = new Blob(parts).slice(
-          11 + 4 * cuts.length + (compact ? 4 : 0),
-          first,
-          'image/webp',
-        )
+        const start = 11 + 4 * cuts.length + (compact ? 4 : 0)
+        if (bands && header[10] & 8) {
+          const w = view.getUint16(start),
+            h = view.getUint16(start + 2)
+          if (!w || !h || w > 320 || h > 320 || first <= start + 4)
+            throw new TypeError('Invalid preview dimensions')
+          base = new Blob(
+            [
+              avifHeader(w, h, first - start - 4),
+              header.subarray(start + 4, first),
+            ],
+            { type: 'image/avif' },
+          )
+        } else base = new Blob(parts).slice(start, first, 'image/webp')
         cursor = first
         schedule(() => [base, 'preview', first])
       }
       while (patches.length < detailCount && size >= cursor + 16) {
         if (cursor + 16 > header.length)
           throw new TypeError('Invalid detail header')
-        const start = cursor + (patches.length ? 16 : 20)
+        const start = cursor + (bands || patches.length ? 16 : 20)
         const through = cursor + 2 + view.getUint16(cursor + 2)
         if (
           view.getUint16(cursor) !== 0xffef ||
           through > 4096 ||
           through <= start ||
-          through >= cuts[0]
+          (cuts.length && through >= cuts[0])
         )
           throw new TypeError('Invalid detail segment')
         if (size < through) break
+        if (bands) {
+          const width = view.getUint16(cursor + 4),
+            height = view.getUint16(cursor + 6)
+          const mono = view.getUint16(cursor + 8),
+            y = view.getUint16(cursor + 10)
+          const w = view.getUint16(cursor + 12),
+            h = view.getUint16(cursor + 14)
+          if (
+            !w ||
+            !h ||
+            w !== width ||
+            width > 320 ||
+            height > 320 ||
+            y + h > height ||
+            mono > 1 ||
+            patches.some(
+              (p) =>
+                p.width !== width ||
+                p.height !== height ||
+                (y < p.y + p.h && y + h > p.y),
+            )
+          )
+            throw new Error('Invalid band dimensions')
+          const blob = new Blob(
+            [
+              avifHeader(w, h, through - start),
+              header.subarray(start, through),
+            ],
+            { type: 'image/avif' },
+          )
+          render ??= bandCompositor(base, width, height)
+          const count = patches.push({ blob, width, height, y, h, mono })
+          cursor = through
+          schedule(async () => [
+            await render(patches, count),
+            'detail',
+            through,
+          ])
+          continue
+        }
         render ??= compositor(
           base,
           view.getUint16(cursor + 4),
@@ -201,6 +257,7 @@ export async function stream(
         schedule(async () => [await render(patches, count), 'detail', through])
       }
       if (
+        !bands &&
         (compact || detailCount) &&
         patches.length === detailCount &&
         size < cuts[0]
@@ -230,6 +287,7 @@ export async function stream(
       // refine it directly. Limit extra decodes on fast connections.
       if (through) lastRefresh = through
       if (
+        !bands &&
         (compact || detailCount) &&
         next > 0 &&
         next < cuts.length &&
@@ -254,7 +312,7 @@ export async function stream(
           continue
         }
       }
-      if (through === cuts[0] && render && header[first + 19]) {
+      if (!bands && through === cuts[0] && render && header[first + 19]) {
         schedule(async () => {
           const jpeg = prefix(through)
           return [
@@ -266,7 +324,11 @@ export async function stream(
       } else if (through) refresh(through, 'scan')
     }
     finished = true
-    if (!cuts || size <= cuts.at(-1))
+    if (
+      !cuts ||
+      size <= (cuts.at(-1) ?? cursor) ||
+      patches.length !== detailCount
+    )
       throw new TypeError('Incomplete packed JPEG')
     const complete = new Blob(parts, { type: 'image/jpeg' })
     if (
@@ -424,6 +486,65 @@ function compositor(preview, width, height) {
       }
       ctx.putImageData(frame, 0, 0)
     } else ctx.putImageData(base, 0, 0)
+    return snapshot(canvas)
+  }
+}
+
+// Fixed single-image, 8-bit 4:2:0 AVIF container. Only AV1 samples travel
+// in the bands. The encoder verifies byte-for-byte reconstruction.
+export function avifHeader(width, height, bytes) {
+  const header = Uint8Array.from(
+    atob(
+      'AAAAHGZ0eXBhdmlmAAAAAG1pZjFhdmlmbWlhZgAAANZtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAAA+gABAAAAAAAAAAAAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABhdjAxAAAAAA5waXRtAAAAAAABAAAAVmlwcnAAAAA4aXBjbwAAAAxhdjFDgQAMAAAAABRpc3BlAAAAAAAAAAAAAAAAAAAAEHBpeGkAAAAAAwgICAAAABZpcG1hAAAAAAAAAAEAAQOBAgMAAAAAbWRhdA==',
+    ),
+    (c) => c.charCodeAt(0),
+  )
+  const view = new DataView(header.buffer)
+  view.setUint32(103, bytes) // iloc
+  view.setUint32(196, width) // ispe
+  view.setUint32(200, height)
+  view.setUint32(242, bytes + 8) // mdat
+  return header
+}
+export function applyLuma(base, pixels, stride) {
+  for (let i = 0; i < pixels.length; i += stride) {
+    const delta =
+      pixels[i] - (0.299 * base[i] + 0.587 * base[i + 1] + 0.114 * base[i + 2])
+    for (let j = i; j < i + 3; j++)
+      pixels[j] = Math.round(Math.max(0, Math.min(255, base[j] + delta)))
+  }
+}
+
+function bandCompositor(preview, width, height) {
+  const canvas = makeCanvas(width, height)
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  let drawn = 0,
+    ready = false
+  return async function render(bands, count) {
+    if (!ready) {
+      const img = await decode(preview)
+      ctx.drawImage(img, 0, 0, width, height)
+      img.close?.()
+      ready = true
+    }
+    while (drawn < count) {
+      const { blob, y, h, mono } = bands[drawn]
+      const band = await decode(blob)
+      try {
+        if (band.width !== width || band.height !== h)
+          throw new Error('Unexpected AVIF dimensions')
+        const base = mono && ctx.getImageData(0, y, width, h)
+        ctx.drawImage(band, 0, y)
+        if (mono) {
+          const pixels = ctx.getImageData(0, y, width, h)
+          applyLuma(base.data, pixels.data, 4)
+          ctx.putImageData(pixels, 0, y)
+        }
+        drawn++
+      } finally {
+        band.close?.()
+      }
+    }
     return snapshot(canvas)
   }
 }

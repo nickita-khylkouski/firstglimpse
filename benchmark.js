@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { scanEnds } from './pack.js'
 import { reference } from './score.js'
+import { avifHeader } from './stream.js'
 
 const rows = []
 const names = Object.keys(
@@ -17,21 +18,27 @@ for (const name of names) {
   const pixels = (buf) => sharp(buf).rotate().raw().toBuffer()
   assert.deepEqual(await pixels(original), await pixels(packed))
   const first = packed.readUInt16BE(4) + 4
-  const cuts = Array.from({ length: packed[10] & 15 }, (_, i) =>
+  const cuts = Array.from({ length: packed[10] & 7 }, (_, i) =>
     packed.readUInt32BE(11 + i * 4),
   )
   let end = first
   assert.equal(packed[10] >> 4, 4)
   for (let i = 0; i < 4; i++) end += 2 + packed.readUInt16BE(end + 2)
   assert.ok(end <= 4096)
+  let seed = packed.subarray(11 + 4 * cuts.length, first)
+  if (packed[10] & 8)
+    seed = Buffer.concat([
+      avifHeader(seed.readUInt16BE(0), seed.readUInt16BE(2), seed.length - 4),
+      seed.subarray(4),
+    ])
   const measure = await reference(sharp(original))
   // Intermediate canvas frames are measured by test/pace.js.
   const at = async (budget) => {
     const n = cuts.filter((n) => n <= budget).at(-1)
-    if (budget > 1024 && (!n || n === cuts[0])) return null
+    if (budget > 1024 && !n) return null
     const frame = n
       ? Buffer.concat([packed.subarray(0, n), Buffer.from([255, 217])])
-      : packed.subarray(11 + 4 * cuts.length, first)
+      : seed
     return Number((await measure(frame)).whole.toFixed(3))
   }
   assert.ok(first <= 1024)
@@ -42,9 +49,9 @@ for (const name of names) {
     first,
     fourthUpdate: end,
     originalDetail: scanEnds(original)[1],
-    packedDetail: cuts[1],
-    at1K: await at(1024),
-
+    packedDetail: scanEnds(packed)[1],
+    firstUpgrade: cuts[0] ?? packed.length,
+    seed: await at(first),
     completeScanAt24K: await at(24576),
   })
 }
