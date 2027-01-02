@@ -53,7 +53,7 @@ export async function pack(
   } = {},
 ) {
   const source = typeof input === 'string' ? await readFile(input) : input
-  if (format === 'avif') return packAvif(source, { quality })
+  if (format === 'avif' || format === 'fg06') return packAvif(source, { quality })
   if (
     ['FG01', 'FG02', 'FG03', 'FG04', 'FG05'].includes(
       source.subarray(6, 10).toString(),

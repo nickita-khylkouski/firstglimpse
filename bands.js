@@ -2,6 +2,9 @@ import sharp from 'sharp'
 import { preview } from './encode.js'
 import { similarity, reference as referenceScore } from './score.js'
 import { avifHeader, applyLuma } from './stream.js'
+import { fgNetResidual, applyResidual } from './restore-cpu.js'
+
+const BLENDS = [1, 0.5, 0]
 
 async function sgray(rgb, width, height) {
   return sharp(rgb, { raw: { width, height, channels: 3 } })
@@ -86,7 +89,7 @@ export async function packSeamless(photo, ends, focus, size = 320) {
   // color-fidelity constraint so luma-residual never incurs a large RGB RMSE penalty.
   const maxCuts = 3
   const headerReserve = 11 + 4 * maxCuts
-  let best = null
+  const allCands = []
   for (const [seedSz, seedLim] of [
     [112, 360],
     [96, 250],
@@ -110,14 +113,13 @@ export async function packSeamless(photo, ends, focus, size = 320) {
       .raw()
       .toBuffer()
     const limit = 4096 - headerReserve - seedData.length - 8
-    // Evaluate direct-color first to establish the color RMSE baseline
     let minColRmse = Infinity
     const localCands = []
-    for (const [isRes, srcBuf] of [
-      [false, rgb],
-      [false, boosted],
-      [true, rgb],
-      [true, boosted],
+    for (const [isRes, isBoosted, srcBuf] of [
+      [false, false, rgb],
+      [false, true, boosted],
+      [true, false, rgb],
+      [true, true, boosted],
     ]) {
       const inp = isRes ? makeYResidual(srcBuf, base) : srcBuf
       const avif = await fitAvifRaw(inp, width, height, limit, 7)
@@ -128,13 +130,34 @@ export async function packSeamless(photo, ends, focus, size = 320) {
       const s = similarity(refGray, await sgray(out, width, height), width).whole
       const r = rmse(rgb, out)
       if (!isRes && r < minColRmse) minColRmse = r
-      localCands.push({ isRes, payload, seedData, out, s, r })
+      localCands.push({ isRes, isBoosted, payload, seedData, out, s, r })
     }
     for (const c of localCands) {
-      // Color-error constraint: penalize residual mode strongly when its RMSE exceeds direct-color
       const rmseExcess = Math.max(0, c.r - (minColRmse + 0.5))
-      const score = c.s - 0.0018 * c.r - 0.004 * rmseExcess
-      if (!best || score > best.score) best = { ...c, score }
+      c.minColRmse = minColRmse
+      c.preScore = c.s - 0.0018 * c.r - 0.004 * rmseExcess
+      allCands.push(c)
+    }
+  }
+  allCands.sort((a, b) => b.preScore - a.preScore)
+  const topPlain = allCands.find((c) => !c.isBoosted)
+  const topBoosted = allCands.find((c) => c.isBoosted)
+  const finalists = [topPlain, topBoosted].filter(Boolean)
+  let best = null
+  for (const c of finalists) {
+    const res = fgNetResidual(c.out, width, height)
+    for (let blendCode = 0; blendCode < BLENDS.length; blendCode++) {
+      const finalOut = applyResidual(c.out, res, BLENDS[blendCode])
+      const s = similarity(
+        refGray,
+        await sgray(finalOut, width, height),
+        width,
+      ).whole
+      const r = rmse(rgb, finalOut)
+      const rmseExcess = Math.max(0, r - (c.minColRmse + 0.5))
+      const score = s - 0.0018 * r - 0.004 * rmseExcess
+      if (!best || score > best.score)
+        best = { ...c, blendCode, out: finalOut, s, r, score }
     }
   }
   if (!best && size > 160) return packSeamless(photo, ends, focus, size - 32)
@@ -171,7 +194,7 @@ export async function packSeamless(photo, ends, focus, size = 320) {
   header.writeUInt32BE(0xffd8ffef)
   header.writeUInt16BE(first - 4, 4)
   header.write('FG05', 6)
-  header[10] = cuts.length | 8 | (best.isRes ? 16 : 0)
+  header[10] = cuts.length | 8 | (best.isRes ? 16 : 0) | ((best.blendCode & 3) << 5)
 
   const detailMarker = Buffer.alloc(8)
   detailMarker.writeUInt16BE(0xffef, 0)
@@ -367,7 +390,7 @@ export async function packAvif(photo, { quality = 55, effort = 6 } = {}) {
 
   // Header is fixed 25 bytes for FG06
   const headerLen = 25
-  let best = null
+  const allCands = []
   for (const [seedSz, seedLim] of [
     [112, 360],
     [96, 250],
@@ -387,11 +410,11 @@ export async function packAvif(photo, { quality = 55, effort = 6 } = {}) {
     const limit = 4096 - headerLen - seedPayload.length
     let minColRmse = Infinity
     const localCands = []
-    for (const [isRes, srcBuf] of [
-      [false, rgb],
-      [false, boosted],
-      [true, rgb],
-      [true, boosted],
+    for (const [isRes, isBoosted, srcBuf] of [
+      [false, false, rgb],
+      [false, true, boosted],
+      [true, false, rgb],
+      [true, true, boosted],
     ]) {
       const inp = isRes ? makeYResidual(srcBuf, base) : srcBuf
       const avif = await fitAvifRaw(inp, width, height, limit, 7)
@@ -404,25 +427,49 @@ export async function packAvif(photo, { quality = 55, effort = 6 } = {}) {
       if (!isRes && r < minColRmse) minColRmse = r
       localCands.push({
         isRes,
+        isBoosted,
         seedW: sinfo.width,
         seedH: sinfo.height,
         seedPayload,
         midPayload: payload,
+        out,
         s,
         r,
       })
     }
     for (const c of localCands) {
       const rmseExcess = Math.max(0, c.r - (minColRmse + 0.5))
-      const score = c.s - 0.0018 * c.r - 0.004 * rmseExcess
-      if (!best || score > best.score) best = { ...c, score }
+      c.minColRmse = minColRmse
+      c.preScore = c.s - 0.0018 * c.r - 0.004 * rmseExcess
+      allCands.push(c)
+    }
+  }
+  allCands.sort((a, b) => b.preScore - a.preScore)
+  const topPlain = allCands.find((c) => !c.isBoosted)
+  const topBoosted = allCands.find((c) => c.isBoosted)
+  const finalists = [topPlain, topBoosted].filter(Boolean)
+  let best = null
+  for (const c of finalists) {
+    const res = fgNetResidual(c.out, width, height)
+    for (let blendCode = 0; blendCode < BLENDS.length; blendCode++) {
+      const finalOut = applyResidual(c.out, res, BLENDS[blendCode])
+      const s = similarity(
+        refGray,
+        await sgray(finalOut, width, height),
+        width,
+      ).whole
+      const r = rmse(rgb, finalOut)
+      const rmseExcess = Math.max(0, r - (c.minColRmse + 0.5))
+      const score = s - 0.0018 * r - 0.004 * rmseExcess
+      if (!best || score > best.score)
+        best = { ...c, blendCode, s, r, score }
     }
   }
   if (!best) throw new Error('Could not pack FG06 progressive AVIF')
 
   const header = Buffer.alloc(headerLen)
   header.write('FG06', 0)
-  header[4] = best.isRes ? 1 : 0
+  header[4] = (best.isRes ? 1 : 0) | ((best.blendCode & 3) << 1)
   header.writeUInt16BE(best.seedW, 5)
   header.writeUInt16BE(best.seedH, 7)
   header.writeUInt16BE(best.seedPayload.length, 9)

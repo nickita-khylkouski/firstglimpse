@@ -6,11 +6,12 @@ import { pack } from './pack.js'
 
 const args = process.argv.slice(2)
 const bands = args[0] === '--pack-4k'
-const packed = bands || args[0] === '--pack'
+const avif = args[0] === '--pack-avif'
+const packed = bands || avif || args[0] === '--pack'
 const thumbnail = args[0] === '--thumbnail'
 if (packed || thumbnail) args.shift()
 const [input, output, ...optionsArgs] = args
-const budget = bands
+const budget = bands || avif
   ? '4096'
   : (optionsArgs.shift() ?? (thumbnail ? '4096' : '1024'))
 const [region, ...extra] = optionsArgs
@@ -23,7 +24,7 @@ try {
     (region !== undefined && region.split(',').length !== 4)
   )
     throw new Error(
-      'Usage: firstglimpse --pack-4k input.jpg output.jpg [centerX,centerY,width,height] OR firstglimpse [--pack | --thumbnail] input.jpg output [bytes] [centerX,centerY,width,height]',
+      'Usage: firstglimpse [--pack-4k | --pack-avif | --pack | --thumbnail] input.jpg output [bytes] [centerX,centerY,width,height]',
     )
   const [x, y, width, height] = region?.split(',').map(Number) ?? []
   const options = {
@@ -35,25 +36,28 @@ try {
         : { x, y, width, height },
   }
   // AV1 can choose different encodings with different worker counts.
-  if (bands) sharp.concurrency(1)
+  if (bands || avif) sharp.concurrency(1)
   const result = packed
     ? await pack(input, {
         ...options,
+        format: avif ? 'avif' : 'jpeg',
         details: bands ? 'bands' : true,
         jpegtran: process.env.JPEGTRAN,
       })
     : await preview(input, options)
   await writeFile(output, result.data, { flag: 'wx' })
-  const detail = packed
-    ? result.first +
-      ' bytes to preview, ' +
-      result.steps.length +
-      ' region updates, ' +
-      result.offsets.length +
-      ' intermediate scans'
-    : thumbnail
-      ? 'standalone WebP'
-      : result.focus.method + ' focus'
+  const detail = avif
+    ? result.first + ' bytes to preview, 4 KiB neural detail, full AVIF'
+    : packed
+      ? result.first +
+        ' bytes to preview, ' +
+        result.steps.length +
+        ' region updates, ' +
+        result.offsets.length +
+        ' intermediate scans'
+      : thumbnail
+        ? 'standalone WebP'
+        : result.focus.method + ' focus'
   console.log(result.bytes + ' bytes, ' + detail + ' → ' + output)
 } catch (error) {
   console.error(error.message)

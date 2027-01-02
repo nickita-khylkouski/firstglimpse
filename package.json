@@ -1,6 +1,6 @@
 {
   "name": "firstglimpse",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Subject-aware image previews and progressive JPEG delivery in one request.",
   "type": "module",
   "exports": {
@@ -8,6 +8,7 @@
     "./encode": "./encode.js",
     "./pack": "./pack.js",
     "./stream": "./stream.js",
+    "./fg07": "./fg07.js",
     "./progressive": "./progressive.js"
   },
   "bin": {
@@ -23,9 +24,13 @@
     "firstglimpse.scans",
     "pack.js",
     "stream.js",
+    "fg07.js",
+    "fg07.min.js",
+    "native/prog_aom.c",
     "refine.js",
     "bands.js",
     "restore.js",
+    "restore-cpu.js",
     "compact.scans",
     "stream.min.js"
   ],
@@ -39,7 +44,7 @@
     "test": "node --test test/*.test.js",
     "test:browser": "node test/browser.js && node test/stream.js",
     "test:pace": "node test/pace.js",
-    "build:reader": "esbuild stream.js --bundle --format=esm --minify --outfile=stream.min.js",
+    "build:reader": "esbuild stream.js --bundle --format=esm --minify --outfile=stream.min.js && esbuild fg07.js --bundle --format=esm --minify --outfile=fg07.min.js",
     "prepack": "npm run build:reader"
   },
   "dependencies": {

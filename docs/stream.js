@@ -120,7 +120,9 @@ export async function stream(
       bands = false,
       seamless = false,
       seamlessRes = false,
+      seamlessBlend = 1,
       fg06 = null,
+      fg07 = null,
       detailCount = 0
     const patches = []
     let rowIndex = 0,
@@ -158,9 +160,133 @@ export async function stream(
         header.set(value.subarray(0, header.length - size), size)
       size += value.length
       parts.push(value)
-      if (!cuts && !fg06 && size >= 25 && view.getUint32(0) === 0x46473036) {
+      if (!cuts && !fg06 && !fg07 && size >= 14 && view.getUint32(0) === 0x46473037) {
+        // FG07: True inter-predicted multi-stage progressive AV1 bitstream
+        const nStages = header[4] & 7
+        const useCnn = Boolean(header[4] & 8)
+        const blend = [1, 0.5, 0][(header[4] >> 4) & 3] ?? 1
+        const dataStart = 9 + nStages * 5
+        if (nStages < 2 || dataStart > 64) throw new TypeError('Invalid FG07 header')
+        if (size < dataStart) continue
+        const w = view.getUint16(5),
+          h = view.getUint16(7)
+        const stages = []
+        for (let i = 0; i < nStages; i++) {
+          const end = view.getUint32(9 + i * 5)
+          const slot = header[13 + i * 5]
+          if (end <= (i ? stages[i - 1].end : dataStart))
+            throw new TypeError('Invalid FG07 stage offset')
+          stages.push({ end, slot })
+        }
+        fg07 = { w, h, dataStart, stages, stage: 0, useCnn, blend }
+      }
+      const registerUpgrade = (extractFull) => {
+        if (!savedPrefix) return
+        const status0 = response.status
+        resumers.set(img, async ({ signal: upSig, onFrame: upFrame } = {}) => {
+          const head = await savedPrefix
+          let packed
+          if (status0 === 200) {
+            packed = head
+          } else {
+            const match = /^bytes 0-4095\/(\d+)$/.exec(contentRange || '')
+            if (!match || head.size !== 4096)
+              throw new Error('Invalid Range prefix')
+            const total = Number(match[1])
+            const reqHeaders = { Range: 'bytes=4096-' }
+            if (etag && !etag.startsWith('W/')) reqHeaders['If-Range'] = etag
+            const tail = await fetch(src, {
+              signal: upSig,
+              headers: reqHeaders,
+              referrerPolicy: img.referrerPolicy,
+              credentials:
+                img.crossOrigin === 'use-credentials' ? 'include' : 'same-origin',
+            })
+            if (tail.status === 200) {
+              packed = await tail.blob()
+            } else {
+              if (
+                tail.status !== 206 ||
+                tail.headers.get('Content-Range') !==
+                  `bytes 4096-${total - 1}/${total}` ||
+                (etag && tail.headers.get('ETag') !== etag)
+              )
+                throw new Error('Invalid Range resume')
+              packed = new Blob([head, await tail.blob()])
+            }
+            if (packed.size !== total) throw new Error('Incomplete packed stream')
+          }
+          const url = URL.createObjectURL(extractFull(packed))
+          try {
+            const frame = new Image()
+            frame.src = url
+            await frame.decode()
+            const previous = urls.get(img)
+            img.src = url
+            urls.set(img, url)
+            if (previous) URL.revokeObjectURL(previous)
+            upFrame?.({ type: 'full', bytes: packed.size })
+            return true
+          } finally {
+            if (urls.get(img) !== url) URL.revokeObjectURL(url)
+          }
+        })
+      }
+      if (fg07) {
+        const makeStageBlob = (st, srcBlob) => {
+          const obuLen = st.end - fg07.dataStart
+          if (st.slot !== 0xff) {
+            const show = new Uint8Array([0x1a, 0x01, 0x80 | (st.slot << 4)])
+            return new Blob(
+              [
+                avifHeader(fg07.w, fg07.h, obuLen + 3),
+                srcBlob.slice(fg07.dataStart, st.end),
+                show,
+              ],
+              { type: 'image/avif' },
+            )
+          }
+          return new Blob(
+            [avifHeader(fg07.w, fg07.h, obuLen), srcBlob.slice(fg07.dataStart, st.end)],
+            { type: 'image/avif' },
+          )
+        }
+        while (
+          fg07.stage < fg07.stages.length - 1 &&
+          size >= fg07.stages[fg07.stage].end
+        ) {
+          const idx = fg07.stage++
+          const st = fg07.stages[idx]
+          const type = idx === 0 ? 'preview' : idx === 1 ? 'detail' : 'scan'
+          if (stopAt === '4k' && st.end <= 4096 && fg07.stages[idx + 1].end > 4096) {
+            await reader.cancel().catch(() => {})
+            const last = fg07.stages.at(-1)
+            registerUpgrade((packed) => makeStageBlob(last, packed))
+            const rawBlob = makeStageBlob(st, new Blob(parts))
+            const outBlob =
+              idx === 1 && fg07.useCnn && fg07.blend
+                ? await renderSeamless(null, rawBlob, fg07.w, fg07.h, false, fg07.blend)
+                : rawBlob
+            const ok = await paint(outBlob, type, st.end)
+            finished = true
+            return ok
+          }
+          const snap = new Blob(parts)
+          schedule(async () => {
+            const rawBlob = makeStageBlob(st, snap)
+            const outBlob =
+              idx === 1 && fg07.useCnn && fg07.blend
+                ? await renderSeamless(null, rawBlob, fg07.w, fg07.h, false, fg07.blend)
+                : rawBlob
+            return [outBlob, type, st.end]
+          })
+        }
+        continue
+      }
+      if (!cuts && !fg06 && !fg07 && size >= 25 && view.getUint32(0) === 0x46473036) {
         // FG06: Pure progressive AVIF (seed -> 4 KiB neural-restored -> full-res AVIF)
         const isRes = Boolean(header[4] & 1)
+        const blend = [1, 0.5, 0][(header[4] >> 1) & 3] ?? 1
         const seedW = view.getUint16(5),
           seedH = view.getUint16(7),
           seedLen = view.getUint16(9)
@@ -177,6 +303,7 @@ export async function stream(
           throw new TypeError('Invalid FG06 header')
         fg06 = {
           isRes,
+          blend,
           seedW,
           seedH,
           seedLen,
@@ -214,61 +341,12 @@ export async function stream(
           )
           if (stopAt === '4k') {
             await reader.cancel().catch(() => {})
-            if (savedPrefix) {
-              const fgMeta = { ...fg06 }
-              const status0 = response.status
-              resumers.set(img, async ({ signal: upSig, onFrame: upFrame } = {}) => {
-                const head = await savedPrefix
-                let packed
-                if (status0 === 200) {
-                  packed = head
-                } else {
-                  const match = /^bytes 0-4095\/(\d+)$/.exec(contentRange || '')
-                  if (!match || head.size !== 4096)
-                    throw new Error('Invalid Range prefix')
-                  const total = Number(match[1])
-                  const reqHeaders = { Range: 'bytes=4096-' }
-                  if (etag && !etag.startsWith('W/')) reqHeaders['If-Range'] = etag
-                  const tail = await fetch(src, {
-                    signal: upSig,
-                    headers: reqHeaders,
-                    referrerPolicy: img.referrerPolicy,
-                    credentials:
-                      img.crossOrigin === 'use-credentials' ? 'include' : 'same-origin',
-                  })
-                  if (tail.status === 200) {
-                    packed = await tail.blob()
-                  } else {
-                    if (
-                      tail.status !== 206 ||
-                      tail.headers.get('Content-Range') !==
-                        `bytes 4096-${total - 1}/${total}` ||
-                      (etag && tail.headers.get('ETag') !== etag)
-                    )
-                      throw new Error('Invalid Range resume')
-                    packed = new Blob([head, await tail.blob()])
-                  }
-                  if (packed.size !== total) throw new Error('Incomplete FG06')
-                }
-                const fullAvif = packed.slice(fgMeta.midEnd, fgMeta.fullEnd, 'image/avif')
-                const url = URL.createObjectURL(fullAvif)
-                try {
-                  const frame = new Image()
-                  frame.src = url
-                  await frame.decode()
-                  const previous = urls.get(img)
-                  img.src = url
-                  urls.set(img, url)
-                  if (previous) URL.revokeObjectURL(previous)
-                  upFrame?.({ type: 'full', bytes: packed.size })
-                  return true
-                } finally {
-                  if (urls.get(img) !== url) URL.revokeObjectURL(url)
-                }
-              })
-            }
+            const fgMeta = { ...fg06 }
+            registerUpgrade((packed) =>
+              packed.slice(fgMeta.midEnd, fgMeta.fullEnd, 'image/avif'),
+            )
             const ok = await paint(
-              await renderSeamless(base, midBlob, fg06.midW, fg06.midH, fg06.isRes),
+              await renderSeamless(base, midBlob, fg06.midW, fg06.midH, fg06.isRes, fg06.blend),
               'detail',
               fg06.midEnd,
             )
@@ -276,7 +354,7 @@ export async function stream(
             return ok
           }
           schedule(async () => [
-            await renderSeamless(base, midBlob, fg06.midW, fg06.midH, fg06.isRes),
+            await renderSeamless(base, midBlob, fg06.midW, fg06.midH, fg06.isRes, fg06.blend),
             'detail',
             fg06.midEnd,
           ])
@@ -297,6 +375,7 @@ export async function stream(
         bands = magic === 0x46473034
         seamless = magic === 0x46473035
         seamlessRes = seamless && Boolean(header[10] & 16)
+        seamlessBlend = seamless ? ([1, 0.5, 0][(header[10] >> 5) & 3] ?? 1) : 1
         const count = header[10] & (bands || seamless ? 7 : 15)
         detailCount = seamless ? 1 : header[10] >> 4
         if (
@@ -368,7 +447,7 @@ export async function stream(
           patches.push({ blob, width, height })
           cursor = through
           schedule(async () => [
-            await renderSeamless(base, blob, width, height, seamlessRes),
+            await renderSeamless(base, blob, width, height, seamlessRes, seamlessBlend),
             'detail',
             through,
           ])
@@ -501,6 +580,19 @@ export async function stream(
       } else if (through) refresh(through, 'scan')
     }
     finished = true
+    if (fg07) {
+      const last = fg07.stages.at(-1)
+      if (size < last.end) throw new TypeError('Incomplete FG07 stream')
+      const obuLen = last.end - fg07.dataStart
+      const fullAvif = new Blob(
+        [
+          avifHeader(fg07.w, fg07.h, obuLen),
+          new Blob(parts).slice(fg07.dataStart, last.end),
+        ],
+        { type: 'image/avif' },
+      )
+      return await paint(fullAvif, 'full', size)
+    }
     if (fg06) {
       if (size < fg06.fullEnd) throw new TypeError('Incomplete FG06 stream')
       const fullAvif = new Blob(parts).slice(fg06.midEnd, fg06.fullEnd, 'image/avif')
@@ -523,10 +615,10 @@ export async function stream(
     if (controller.signal.aborted) return false
     throw error
   } finally {
+    if (!finished) controller.abort()
     finished = true
     observer.disconnect()
     signal?.removeEventListener('abort', abort)
-    controller.abort()
     if (active.get(img) === controller) active.delete(img)
   }
 }
@@ -697,7 +789,7 @@ export function applyLuma(base, pixels, stride) {
   }
 }
 
-async function renderSeamless(preview, detail, width, height, isRes) {
+async function renderSeamless(preview, detail, width, height, isRes, blend = 1) {
   const canvas = makeCanvas(width, height)
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   const fg = await decode(detail)
@@ -725,12 +817,12 @@ async function renderSeamless(preview, detail, width, height, isRes) {
         r[i + 2] = Math.max(0, Math.min(255, b[i + 2] + dy))
         r[i + 3] = 255
       }
-      restoreImageData(res, 1.0)
+      restoreImageData(res, blend)
       ctx.putImageData(res, 0, 0)
     } else {
       ctx.drawImage(fg, 0, 0, width, height)
       const frame = ctx.getImageData(0, 0, width, height)
-      restoreImageData(frame, 1.0)
+      restoreImageData(frame, blend)
       ctx.putImageData(frame, 0, 0)
     }
   } finally {

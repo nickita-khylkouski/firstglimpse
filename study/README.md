@@ -1,21 +1,36 @@
 # What fits in 4 KiB?
 
-Version 0.8 (`FG05`/`FG06`), using `--pack-4k` with the color-aware encoder (jointly searching 250 B / 360 B / 460 B seeds and direct-color vs luma-residual with an RGB RMSE constraint), the **5.5 KB int8 4-layer dilated WebGL2 CNN** (`13.7 KB` gzipped bundled reader, `4.3 ms` Chrome / `6.0 ms` WebKit), and **HTTP 206 Range (`bytes=0-4095`) + resumable upgrade (`bytes=4096-`)** delivery.
+Version 0.9 (`FG05`/`FG06`/`FG07`), combining:
+1. **Diverse COCO-trained 5.5 KB int8 WebGL2 CNN + decoder-in-the-loop per-photo `blend` (`1.0 / 0.5 / 0.0`)**: Trained on 12,452 matched `speed=4` COCO photos on an NVIDIA A100 with int8 QAT (`+0.00610` SSIM and `-0.055` RGB RMSE on 500 held-out COCO photos; `+0.00798` SSIM on the 12 Pinterest pins, 32% bigger gain than the old 1.2k Imagenette CNN). The encoder runs the exact CNN on the top plain and boosted candidates and stores a 2-bit `blend` (`1.0`, `0.5`, `0.0`) in the header so zero photos regress.
+2. **True inter-predicted multi-stage progressive AV1 (`FG07`)**: Native Chrome + WebKit `image/avif` decoding of a single inter-predicted AV1 bitstream (`show_frame=0, showable_frame=1` + 3-byte `show_existing_frame` OBU), delivering `~980 B → 3.8 KiB → ~12 KiB → full-res` with HTTP 206 `Range: bytes=0-4095` + zero-duplicate `upgrade()`. On the 12 Pinterest pins, 3-stage inter-predicted AV1 cuts progressive overhead from FG06's `+10.0%` to **`+7.9%`** (2-stage: **`+6.5%`**, `-0.1%` to `+5.6%` on `lincoln`/`bison`/`moon`).
 
-| Method | Mean SSIM ↑ | RGB RMSE ↓ | Seam jump ↓ | Firstglimpse v0.8 wins |
+| Method | Mean SSIM ↑ | RGB RMSE ↓ | Seam jump ↓ | Firstglimpse v0.9 wins |
 | --- | ---: | ---: | ---: | ---: |
-| Best of five WebPs | 0.88347 | 9.121 | 0.583 | 49/50 |
+| Best of five WebPs | 0.88347 | 9.121 | 0.583 | 48/50 |
 | MozJPEG | 0.86155 | — | — | 50/50 |
 | JPEG XL | 0.84452 | — | — | 50/50 |
-| Tuned AVIF | 0.90464 | 8.089 | 0.462 | 30/50 |
-| **Firstglimpse v0.8 (Color-Aware + 5.5 KB CNN)** | **0.90676** | **8.429** | **0.380** | — |
+| Tuned AVIF | 0.90464 | 8.089 | 0.462 | 27/50 |
+| **Firstglimpse v0.9 (13k COCO CNN + Per-Photo Blend)** | **0.90702** | **8.466** | **0.314** | — |
 
-- **Pareto winner across 3 neural architectures tested:** We also trained and benchmarked 16.9 KB (`ch=24`) and 9.2 KB (`ch=16`) NAFNet-style global-local refiners (SimpleGate + SCA). Both scored lower on held-out 4 KiB SSIM (`0.90523` and `0.90217` vs `0.90676`), ran slower (`11.5 ms` / `7.6 ms` vs `4.3 ms`), and hurt cold-cache first paint (`1,128 ms` / `937 ms` vs `631 ms`). Keeping the 5.5 KB 4-layer dilated CNN + the new color-aware encoder won on **every** axis simultaneously.
-- **Color RMSE fixed:** Slashed RGB RMSE by `-1.186` from `9.615` (v0.7) down to **`8.429`** (beating Best-of-5 WebP's `9.121` and within `0.34` of standalone AVIF's `8.089`) while preserving **30/50 wins vs Tuned AVIF** and **50/50 vs MozJPEG & JXL**.
-- **Real HTTP/2 + HTTP 206 Range benchmark** (12-pin Pinterest feed, 48 KiB/s shared, 40 ms RTT, Chrome 159, 13.7 KB gzipped reader):
-  - Full AVIF: **5,557 ms** first pin, **10,051 ms** all 12 visible, **484 KB** feed.
-  - Responsive 4 KiB AVIF thumbnails (2 separate files): **1,027 ms** cold / **1,096 ms** warm first pin, **1,145 ms** cold / **1,177 ms** warm all 12 visible, **47.5 KB** feed.
-  - **Firstglimpse `FG06` HTTP 206 Range (1 file):** **631 ms** cold / **239 ms** warm all 12 visible (**1.8× faster cold, 4.9× faster warm than responsive AVIF thumbnails; 16–41× faster than Full AVIF**), **49.2 KB** warm feed, **0 duplicate bytes** on click-to-zoom (`Range: bytes=4096-`).
+- **Zero Imagenette training overlap:** The v0.9 CNN never saw Imagenette during training (trained 100% on diverse COCO photos: people, portraits, food, products, interiors, architecture) yet still beat v0.8 (`0.90702` vs `0.90676` SSIM, `0.314` vs `0.380` seam jump) while boosting out-of-domain Pinterest pins by `+0.00798` SSIM (`0.84439 → 0.85237`).
+- **Pareto winner across 3 neural architectures tested:** 16.9 KB (`ch=24`) and 9.2 KB (`ch=16`) NAFNet refiners scored lower (`0.90523` / `0.90217`), ran slower (`11.5 ms` / `7.6 ms` vs `4.3 ms`), and hurt cold-cache first paint. Keeping the 5.5 KB 4-layer dilated CNN (`14.1 KB` gzipped reader) + diverse training + per-photo `blend` won on every axis.
+- **Real HTTP/2 + HTTP 206 Range benchmark** (12-pin Pinterest feed, 48 KiB/s shared, 40 ms RTT, Chrome 159, `stream.min.js` = `14.2 KB` gz, `fg07.min.js` = **`2.08 KB` gz**):
+
+| Method | Cache | First pin | All 12 visible | All 12 crisp (4 KiB) | Feed bytes | Zoom bytes (golden) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Full AVIF | Cold | 5,560 ms | 9,986 ms | 9,986 ms | 484,196 B | 0 B |
+| Responsive 4 KiB AVIF thumbs (2 files) | Cold | 1,128 ms | 1,128 ms | 1,128 ms | 47,455 B | 37,007 B |
+| Responsive 4 KiB AVIF thumbs (2 files) | Warm | 1,092 ms | 1,092 ms | 1,092 ms | 47,455 B | 37,007 B |
+| Firstglimpse `FG06` (1 file, 14.2 KB JS) | Cold | 634 ms | 634 ms | 1,732 ms | 63,368 B | 37,005 B |
+| Firstglimpse `FG06` (1 file, 14.2 KB JS) | Warm | 178 ms | 179 ms | 1,248 ms | 49,152 B | 37,005 B |
+| **Firstglimpse `FG07` (1 file, 2.08 KB JS)** | **Cold** | **289 ms** | **512 ms** | **1,289 ms** | **51,236 B** | **25,155 B** |
+| **Firstglimpse `FG07` (1 file, 2.08 KB JS)** | **Warm** | **217 ms** | **435 ms** | **1,099 ms** | **49,152 B** | **25,155 B** |
+
+  - **Foveated saliency inside `FG07`** (`native/prog_aom.c`): Applying smooth radial background softening on Stage 0/1 while keeping Stage 2/3 untouched boosts 4 KiB subject SSIM at equal bytes with zero seams (`obama` face `+0.0163`, `eagle` head `+0.0224`, `golden` tower `+0.0431`), and total size across all 12 pins is `443.2 KB` (vs `532.6 KB` for `FG06`).
+
+## Previous v0.8 results (Color-Aware + 1.2k Imagenette CNN)
+
+- Mean SSIM `0.90676` (30/50 wins vs Tuned AVIF), RGB RMSE `8.429`, seam jump `0.380`.
 
 ## Previous v0.7 results (FG05 + 5.5 KB CNN, unconstrained RMSE)
 

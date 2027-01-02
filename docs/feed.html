@@ -390,7 +390,7 @@
         </section>
         <section class="pane fg">
           <div class="pane-head">
-            <h2>Firstglimpse FG06 <span style="font-weight:400;color:var(--muted)">(Progressive AVIF + Neural)</span></h2>
+            <h2>Firstglimpse FG07 <span style="font-weight:400;color:var(--muted)">(Foveated Progressive AV1 · 2 KB reader)</span></h2>
             <span class="stats" id="rightStats"><b>0 / 12</b> visible · 0 KiB</span>
           </div>
           <div class="masonry" id="rightGrid"></div>
@@ -413,7 +413,7 @@
     </dialog>
 
     <script type="module">
-      import { stream, release, upgrade } from './stream.js'
+      import { stream, release, upgrade } from './fg07.min.js'
 
       const params = new URLSearchParams(location.search)
       const speedEl = document.getElementById('speed')
@@ -449,11 +449,11 @@
       function openLightbox(pin, srcImg) {
         lbTitle.textContent = pin.title
         lbInfo.textContent = stop4kEl.checked
-          ? `Resuming remaining bytes (${((pin.fgBytes - 4096) / 1024).toFixed(1)} KiB) via HTTP Range from the exact same FG06 file.`
-          : `Streaming full-resolution AVIF (${(pin.fgBytes / 1024).toFixed(1)} KiB) from the exact same FG06 file.`
+          ? `Resuming remaining inter-predicted AV1 bytes via HTTP Range from the exact same FG07 file.`
+          : `Streaming 4-stage foveated progressive AV1 from the exact same FG07 file.`
         lightbox.showModal()
         if (srcImg?.src) lbImg.src = srcImg.src
-        stream(lbImg, `pins/${pin.id}.fg`).catch(() => {})
+        stream(lbImg, `pins/${pin.id}.fg7`).catch(() => {})
       }
 
       function makePinCard(pin) {
@@ -540,7 +540,7 @@
 
         const [avifs, fgs] = await Promise.all([
           Promise.all(pins.map((p) => getBytes(`pins/${p.id}.avif`))),
-          Promise.all(pins.map((p) => getBytes(`pins/${p.id}.fg`))),
+          Promise.all(pins.map((p) => getBytes(`pins/${p.id}.fg7`))),
         ])
         if (ac.signal.aborted) return
 
@@ -614,6 +614,8 @@
               } else if (type === 'detail') {
                 el.badge.textContent = stopAt ? `4 KiB · done` : `${(bytes / 1024).toFixed(1)} KiB`
                 el.badge.classList.add('ready')
+              } else if (type === 'scan') {
+                el.badge.textContent = `${(bytes / 1024).toFixed(1)} KiB`
               } else {
                 el.badge.textContent = `${(bytes / 1024).toFixed(1)} KiB full`
                 el.badge.classList.add('ready')
