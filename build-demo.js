@@ -50,3 +50,4 @@ await writeFile(
 )
 
 await copyFile('stream.js', 'docs/stream.js')
+await copyFile('restore.js', 'docs/restore.js')

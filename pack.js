@@ -1,4 +1,4 @@
-import { packBands } from './bands.js'
+import { packBands, packSeamless, packAvif } from './bands.js'
 import { readFile } from 'node:fs/promises'
 import { refine, safeRows } from './refine.js'
 import { preview } from './encode.js'
@@ -48,11 +48,14 @@ export async function pack(
     bytes = details === 'bands' ? 4096 : 1024,
     focus,
     jpegtran,
+    format = 'jpeg',
+    quality = 55,
   } = {},
 ) {
   const source = typeof input === 'string' ? await readFile(input) : input
+  if (format === 'avif') return packAvif(source, { quality })
   if (
-    ['FG01', 'FG02', 'FG03', 'FG04'].includes(
+    ['FG01', 'FG02', 'FG03', 'FG04', 'FG05'].includes(
       source.subarray(6, 10).toString(),
     ) &&
     source.readUInt32BE(0) === 0xffd8ffef
@@ -63,9 +66,9 @@ export async function pack(
   if (details === 'bands') {
     if (bytes !== 4096)
       throw new RangeError('Band mode uses a fixed 4 KiB budget')
-    const packed = await packBands(photo, ends, focus)
+    const packed = await packSeamless(photo, ends, focus)
     if (packed) return packed
-    // Panoramas and very small photos have no room for four bands.
+    // Panoramas and very small photos have no room for the 4 KiB refinement.
     bytes = 1024
     details = false
   }

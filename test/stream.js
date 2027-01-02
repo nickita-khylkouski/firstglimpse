@@ -20,6 +20,7 @@ const compact = await pack(
 const broken = Buffer.from(data)
 broken.writeUInt16BE(4096, first + 2)
 const module = await readFile('stream.js')
+const restoreMod = await readFile('restore.js')
 const live = []
 const server = createServer((req, res) => {
   res.setHeader('Cache-Control', 'no-store')
@@ -32,6 +33,10 @@ const server = createServer((req, res) => {
   if (req.url === '/stream.js') {
     res.setHeader('Content-Type', 'text/javascript')
     return res.end(module)
+  }
+  if (req.url === '/restore.js') {
+    res.setHeader('Content-Type', 'text/javascript')
+    return res.end(restoreMod)
   }
   res.setHeader('Content-Type', 'image/jpeg')
   if (req.url === '/live') {
@@ -162,7 +167,8 @@ try {
       noScans[10] &= 0xf8
       noScans.writeUInt16BE(full.readUInt16BE(4) - skip, 4)
       let last = noScans.readUInt16BE(4) + 4
-      for (let i = 0; i < 4; i++) last += 2 + noScans.readUInt16BE(last + 2)
+      const segs = noScans.subarray(6, 10).toString() === 'FG05' ? 1 : 4
+      for (let i = 0; i < segs; i++) last += 2 + noScans.readUInt16BE(last + 2)
       assert.ok(last <= 4096)
       await page.evaluate(() => {
         framesSeen.length = 0

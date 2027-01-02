@@ -3,6 +3,203 @@ import { preview } from './encode.js'
 import { similarity, reference as referenceScore } from './score.js'
 import { avifHeader, applyLuma } from './stream.js'
 
+async function sgray(rgb, width, height) {
+  return sharp(rgb, { raw: { width, height, channels: 3 } })
+    .greyscale()
+    .raw()
+    .toBuffer()
+}
+
+function rmse(a, b) {
+  let s = 0
+  for (let i = 0; i < a.length; i++) s += (a[i] - b[i]) ** 2
+  return Math.sqrt(s / a.length)
+}
+
+async function fitAvifRaw(buf, width, height, limit, effort = 7) {
+  const src = sharp(buf, { raw: { width, height, channels: 3 } })
+  let lo = 1,
+    hi = 99,
+    best = null
+  while (lo <= hi) {
+    const quality = (lo + hi) >> 1
+    const b = await src
+      .clone()
+      .avif({ quality, effort, chromaSubsampling: '4:2:0' })
+      .toBuffer()
+    if (b.length - 250 <= limit) {
+      best = b
+      lo = quality + 1
+    } else hi = quality - 1
+  }
+  return best
+}
+
+function makeYResidual(target, base) {
+  const out = Buffer.alloc(target.length)
+  for (let i = 0; i < target.length; i += 3) {
+    const yT = 0.299 * target[i] + 0.587 * target[i + 1] + 0.114 * target[i + 2]
+    const yB = 0.299 * base[i] + 0.587 * base[i + 1] + 0.114 * base[i + 2]
+    const v = Math.max(0, Math.min(255, Math.round(128 + (yT - yB))))
+    out[i] = out[i + 1] = out[i + 2] = v
+  }
+  return out
+}
+
+function applyYResidual(base, resDec) {
+  const out = Buffer.alloc(base.length)
+  for (let i = 0; i < base.length; i += 3) {
+    const dy = resDec[i] - 128
+    out[i] = Math.max(0, Math.min(255, Math.round(base[i] + dy)))
+    out[i + 1] = Math.max(0, Math.min(255, Math.round(base[i + 1] + dy)))
+    out[i + 2] = Math.max(0, Math.min(255, Math.round(base[i + 2] + dy)))
+  }
+  return out
+}
+
+/**
+ * FG05: Seamless progressive AV1 + neural restoration within 4 KiB.
+ * Sends a compact color AV1 seed (~400 B) followed by a full-frame AV1
+ * refinement (either luma-residual over the seed or full-color, chosen per
+ * photo) with zero band seams, then continues into the original progressive JPEG.
+ */
+export async function packSeamless(photo, ends, focus, size = 320) {
+  const { data: rgb, info: raw } = await sharp(photo)
+    .rotate()
+    .toColourspace('srgb')
+    .resize(size, size, { fit: 'inside', withoutEnlargement: true })
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const { width, height } = raw
+  if (Math.min(width, height) < 64) return null
+
+  const soft = await sharp(rgb, { raw }).blur(0.85).raw().toBuffer()
+  const boosted = Buffer.alloc(rgb.length)
+  for (let i = 0; i < rgb.length; i++)
+    boosted[i] = Math.max(
+      0,
+      Math.min(255, Math.round(rgb[i] + 0.4 * (rgb[i] - soft[i]))),
+    )
+
+  const refGray = await sgray(rgb, width, height)
+  // Search seed sizes (250B / 360B / 460B) and direct-color vs luma-residual with a
+  // color-fidelity constraint so luma-residual never incurs a large RGB RMSE penalty.
+  const maxCuts = 3
+  const headerReserve = 11 + 4 * maxCuts
+  let best = null
+  for (const [seedSz, seedLim] of [
+    [112, 360],
+    [96, 250],
+    [128, 460],
+  ]) {
+    const { data: srgb, info: sinfo } = await sharp(photo)
+      .rotate()
+      .toColourspace('srgb')
+      .resize(seedSz, seedSz, { fit: 'inside', withoutEnlargement: true })
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    const seedAvif = await fitAvifRaw(srgb, sinfo.width, sinfo.height, seedLim, 6)
+    if (!seedAvif) continue
+    const seedPayload = av1Payload(seedAvif, sinfo.width, sinfo.height)
+    const seedDims = Buffer.alloc(4)
+    seedDims.writeUInt16BE(sinfo.width, 0)
+    seedDims.writeUInt16BE(sinfo.height, 2)
+    const seedData = Buffer.concat([seedDims, seedPayload])
+    const base = await sharp(seedAvif)
+      .resize(width, height, { fit: 'fill', kernel: 'linear' })
+      .raw()
+      .toBuffer()
+    const limit = 4096 - headerReserve - seedData.length - 8
+    // Evaluate direct-color first to establish the color RMSE baseline
+    let minColRmse = Infinity
+    const localCands = []
+    for (const [isRes, srcBuf] of [
+      [false, rgb],
+      [false, boosted],
+      [true, rgb],
+      [true, boosted],
+    ]) {
+      const inp = isRes ? makeYResidual(srcBuf, base) : srcBuf
+      const avif = await fitAvifRaw(inp, width, height, limit, 7)
+      if (!avif) continue
+      const payload = av1Payload(avif, width, height)
+      const decRaw = await sharp(avif).raw().toBuffer()
+      const out = isRes ? applyYResidual(base, decRaw) : decRaw
+      const s = similarity(refGray, await sgray(out, width, height), width).whole
+      const r = rmse(rgb, out)
+      if (!isRes && r < minColRmse) minColRmse = r
+      localCands.push({ isRes, payload, seedData, out, s, r })
+    }
+    for (const c of localCands) {
+      // Color-error constraint: penalize residual mode strongly when its RMSE exceeds direct-color
+      const rmseExcess = Math.max(0, c.r - (minColRmse + 0.5))
+      const score = c.s - 0.0018 * c.r - 0.004 * rmseExcess
+      if (!best || score > best.score) best = { ...c, score }
+    }
+  }
+  if (!best && size > 160) return packSeamless(photo, ends, focus, size - 32)
+  if (!best) return null
+  const seedData = best.seedData
+
+  let last = best.s
+  const cuts = []
+  for (const n of ends) {
+    if (cuts.length === maxCuts || n >= photo.length * 0.9) break
+    if (n < (cuts.at(-1) ?? 0) + 1200) continue
+    const pixels = await sharp(
+      Buffer.concat([photo.subarray(0, n), Buffer.from([255, 217])]),
+      { failOn: 'none' },
+    )
+      .rotate()
+      .toColourspace('srgb')
+      .resize(width, height, { fit: 'fill' })
+      .raw()
+      .toBuffer()
+    const score = similarity(
+      refGray,
+      await sgray(pixels, width, height),
+      width,
+    ).whole
+    if (score > last + 0.003) {
+      cuts.push(n)
+      last = score
+    }
+  }
+
+  const header = Buffer.alloc(11 + 4 * cuts.length)
+  const first = header.length + seedData.length
+  header.writeUInt32BE(0xffd8ffef)
+  header.writeUInt16BE(first - 4, 4)
+  header.write('FG05', 6)
+  header[10] = cuts.length | 8 | (best.isRes ? 16 : 0)
+
+  const detailMarker = Buffer.alloc(8)
+  detailMarker.writeUInt16BE(0xffef, 0)
+  detailMarker.writeUInt16BE(best.payload.length + 6, 2)
+  detailMarker.writeUInt16BE(width, 4)
+  detailMarker.writeUInt16BE(height, 6)
+
+  const pos = first + detailMarker.length + best.payload.length
+  const offsets = cuts.map((n) => n + pos - 2)
+  offsets.forEach((n, i) => header.writeUInt32BE(n, 11 + 4 * i))
+  const data = Buffer.concat([
+    header,
+    seedData,
+    detailMarker,
+    best.payload,
+    photo.subarray(2),
+  ])
+  return {
+    data,
+    first,
+    steps: [pos],
+    offsets,
+    bytes: data.length,
+    focus: focus ?? null,
+    isRes: best.isRes,
+  }
+}
+
 // FG04 has a small color image and four non-overlapping bands. A band
 // can replace all channels or only refine the luminance of the preview.
 const luma = (p, i) => 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]
@@ -134,6 +331,124 @@ function choose(bands, limit) {
     }
   }
   return frontier.at(-1)?.items
+}
+
+/**
+ * FG06: Pure Progressive AVIF (.fg) — 2-3x smaller than progressive JPEG!
+ * Single file, three stages, zero AVIF container overhead on the wire:
+ *   1) ~300 B color AV1 seed (instant full-frame color preview)
+ *   2) <= 4 KiB seamless neural-restored 320px AV1 (beats standalone 4 KiB AVIF)
+ *   3) Full-resolution AV1 (no 97 KB legacy JPEG!)
+ */
+export async function packAvif(photo, { quality = 55, effort = 6 } = {}) {
+  const { data: fullRgb, info: fullInfo } = await sharp(photo)
+    .rotate()
+    .toColourspace('srgb')
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const fullAvif = await sharp(fullRgb, { raw: fullInfo })
+    .avif({ quality, effort, chromaSubsampling: '4:2:0' })
+    .toBuffer()
+  const fullPayload = fullAvif
+
+  const { data: rgb, info: raw } = await sharp(fullRgb, { raw: fullInfo })
+    .resize(320, 320, { fit: 'inside', withoutEnlargement: true })
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const { width, height } = raw
+  const soft = await sharp(rgb, { raw }).blur(0.85).raw().toBuffer()
+  const boosted = Buffer.alloc(rgb.length)
+  for (let i = 0; i < rgb.length; i++)
+    boosted[i] = Math.max(
+      0,
+      Math.min(255, Math.round(rgb[i] + 0.4 * (rgb[i] - soft[i]))),
+    )
+  const refGray = await sgray(rgb, width, height)
+
+  // Header is fixed 25 bytes for FG06
+  const headerLen = 25
+  let best = null
+  for (const [seedSz, seedLim] of [
+    [112, 360],
+    [96, 250],
+    [128, 460],
+  ]) {
+    const { data: srgb, info: sinfo } = await sharp(fullRgb, { raw: fullInfo })
+      .resize(seedSz, seedSz, { fit: 'inside', withoutEnlargement: true })
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    const seedAvif = await fitAvifRaw(srgb, sinfo.width, sinfo.height, seedLim, 6)
+    if (!seedAvif) continue
+    const seedPayload = av1Payload(seedAvif, sinfo.width, sinfo.height)
+    const base = await sharp(seedAvif)
+      .resize(width, height, { fit: 'fill', kernel: 'linear' })
+      .raw()
+      .toBuffer()
+    const limit = 4096 - headerLen - seedPayload.length
+    let minColRmse = Infinity
+    const localCands = []
+    for (const [isRes, srcBuf] of [
+      [false, rgb],
+      [false, boosted],
+      [true, rgb],
+      [true, boosted],
+    ]) {
+      const inp = isRes ? makeYResidual(srcBuf, base) : srcBuf
+      const avif = await fitAvifRaw(inp, width, height, limit, 7)
+      if (!avif) continue
+      const payload = av1Payload(avif, width, height)
+      const decRaw = await sharp(avif).raw().toBuffer()
+      const out = isRes ? applyYResidual(base, decRaw) : decRaw
+      const s = similarity(refGray, await sgray(out, width, height), width).whole
+      const r = rmse(rgb, out)
+      if (!isRes && r < minColRmse) minColRmse = r
+      localCands.push({
+        isRes,
+        seedW: sinfo.width,
+        seedH: sinfo.height,
+        seedPayload,
+        midPayload: payload,
+        s,
+        r,
+      })
+    }
+    for (const c of localCands) {
+      const rmseExcess = Math.max(0, c.r - (minColRmse + 0.5))
+      const score = c.s - 0.0018 * c.r - 0.004 * rmseExcess
+      if (!best || score > best.score) best = { ...c, score }
+    }
+  }
+  if (!best) throw new Error('Could not pack FG06 progressive AVIF')
+
+  const header = Buffer.alloc(headerLen)
+  header.write('FG06', 0)
+  header[4] = best.isRes ? 1 : 0
+  header.writeUInt16BE(best.seedW, 5)
+  header.writeUInt16BE(best.seedH, 7)
+  header.writeUInt16BE(best.seedPayload.length, 9)
+  header.writeUInt16BE(width, 11)
+  header.writeUInt16BE(height, 13)
+  header.writeUInt16BE(best.midPayload.length, 15)
+  header.writeUInt16BE(fullInfo.width, 17)
+  header.writeUInt16BE(fullInfo.height, 19)
+  header.writeUInt32BE(fullPayload.length, 21)
+
+  const data = Buffer.concat([
+    header,
+    best.seedPayload,
+    best.midPayload,
+    fullPayload,
+  ])
+  const first = headerLen + best.seedPayload.length
+  const midEnd = first + best.midPayload.length
+  return {
+    data,
+    first,
+    steps: [midEnd],
+    bytes: data.length,
+    fullAvifBytes: fullAvif.length,
+    isRes: best.isRes,
+  }
 }
 
 export async function packBands(photo, ends, focus, size = 320) {

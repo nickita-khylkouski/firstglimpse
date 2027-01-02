@@ -1,0 +1,134 @@
+[
+  {
+    "id": "golden",
+    "title": "Golden Gate at Noon",
+    "author": "bay.frames",
+    "ratio": "5 / 4",
+    "tag": "Architecture",
+    "avifBytes": 37007,
+    "fgBytes": 41101,
+    "seedBytes": 271,
+    "midBytes": 4094
+  },
+  {
+    "id": "obama",
+    "title": "Oval Office Portrait",
+    "author": "editorial.daily",
+    "ratio": "4 / 5",
+    "tag": "Portraits",
+    "avifBytes": 32263,
+    "fgBytes": 36354,
+    "seedBytes": 385,
+    "midBytes": 4091
+  },
+  {
+    "id": "eagle",
+    "title": "Bald Eagle Perched",
+    "author": "wild.north",
+    "ratio": "5 / 4",
+    "tag": "Wildlife",
+    "avifBytes": 22507,
+    "fgBytes": 26603,
+    "seedBytes": 269,
+    "midBytes": 4096
+  },
+  {
+    "id": "shuttle",
+    "title": "STS Launch Pad 39A",
+    "author": "orbital.archive",
+    "ratio": "4 / 5",
+    "tag": "Space",
+    "avifBytes": 24176,
+    "fgBytes": 28263,
+    "seedBytes": 259,
+    "midBytes": 4087
+  },
+  {
+    "id": "moon",
+    "title": "Apollo 11 Surface Walk",
+    "author": "nasa.retro",
+    "ratio": "1 / 1",
+    "tag": "Space",
+    "avifBytes": 76807,
+    "fgBytes": 80852,
+    "seedBytes": 382,
+    "midBytes": 4045
+  },
+  {
+    "id": "bison",
+    "title": "Yellowstone Bison",
+    "author": "plains.photo",
+    "ratio": "4 / 3",
+    "tag": "Wildlife",
+    "avifBytes": 69581,
+    "fgBytes": 73494,
+    "seedBytes": 266,
+    "midBytes": 3913
+  },
+  {
+    "id": "lincoln",
+    "title": "1863 Plate Study",
+    "author": "history.plates",
+    "ratio": "4 / 5",
+    "tag": "History",
+    "avifBytes": 48601,
+    "fgBytes": 52623,
+    "seedBytes": 272,
+    "midBytes": 4022
+  },
+  {
+    "id": "church",
+    "title": "Cathedral Stonework",
+    "author": "arch.digest",
+    "ratio": "3 / 4",
+    "tag": "Architecture",
+    "avifBytes": 35806,
+    "fgBytes": 39791,
+    "seedBytes": 243,
+    "midBytes": 3985
+  },
+  {
+    "id": "chute",
+    "title": "Canopy Descent",
+    "author": "sky.journal",
+    "ratio": "4 / 5",
+    "tag": "Outdoor",
+    "avifBytes": 28037,
+    "fgBytes": 32113,
+    "seedBytes": 260,
+    "midBytes": 4076
+  },
+  {
+    "id": "dog",
+    "title": "English Springer Field",
+    "author": "hound.club",
+    "ratio": "4 / 3",
+    "tag": "Wildlife",
+    "avifBytes": 34023,
+    "fgBytes": 38103,
+    "seedBytes": 249,
+    "midBytes": 4080
+  },
+  {
+    "id": "horn",
+    "title": "Brass Studio Detail",
+    "author": "sound.craft",
+    "ratio": "1 / 1",
+    "tag": "Design",
+    "avifBytes": 34489,
+    "fgBytes": 38314,
+    "seedBytes": 265,
+    "midBytes": 3825
+  },
+  {
+    "id": "golf",
+    "title": "Morning Green Light",
+    "author": "links.mag",
+    "ratio": "4 / 3",
+    "tag": "Outdoor",
+    "avifBytes": 40899,
+    "fgBytes": 44960,
+    "seedBytes": 266,
+    "midBytes": 4061
+  }
+]

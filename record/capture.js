@@ -69,6 +69,10 @@ try {
         res.setHeader('Content-Type', 'text/javascript')
         return res.end(fs.readFileSync('stream.js'))
       }
+      if (key === '/restore.js') {
+        res.setHeader('Content-Type', 'text/javascript')
+        return res.end(fs.readFileSync('restore.js'))
+      }
       if (key === '/progress') {
         updates = res
         res.setHeader('Content-Type', 'text/event-stream')

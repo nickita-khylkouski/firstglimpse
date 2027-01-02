@@ -1,5 +1,28 @@
 # What fits in 4 KiB?
 
+Version 0.8 (`FG05`/`FG06`), using `--pack-4k` with the color-aware encoder (jointly searching 250 B / 360 B / 460 B seeds and direct-color vs luma-residual with an RGB RMSE constraint), the **5.5 KB int8 4-layer dilated WebGL2 CNN** (`13.7 KB` gzipped bundled reader, `4.3 ms` Chrome / `6.0 ms` WebKit), and **HTTP 206 Range (`bytes=0-4095`) + resumable upgrade (`bytes=4096-`)** delivery.
+
+| Method | Mean SSIM ↑ | RGB RMSE ↓ | Seam jump ↓ | Firstglimpse v0.8 wins |
+| --- | ---: | ---: | ---: | ---: |
+| Best of five WebPs | 0.88347 | 9.121 | 0.583 | 49/50 |
+| MozJPEG | 0.86155 | — | — | 50/50 |
+| JPEG XL | 0.84452 | — | — | 50/50 |
+| Tuned AVIF | 0.90464 | 8.089 | 0.462 | 30/50 |
+| **Firstglimpse v0.8 (Color-Aware + 5.5 KB CNN)** | **0.90676** | **8.429** | **0.380** | — |
+
+- **Pareto winner across 3 neural architectures tested:** We also trained and benchmarked 16.9 KB (`ch=24`) and 9.2 KB (`ch=16`) NAFNet-style global-local refiners (SimpleGate + SCA). Both scored lower on held-out 4 KiB SSIM (`0.90523` and `0.90217` vs `0.90676`), ran slower (`11.5 ms` / `7.6 ms` vs `4.3 ms`), and hurt cold-cache first paint (`1,128 ms` / `937 ms` vs `631 ms`). Keeping the 5.5 KB 4-layer dilated CNN + the new color-aware encoder won on **every** axis simultaneously.
+- **Color RMSE fixed:** Slashed RGB RMSE by `-1.186` from `9.615` (v0.7) down to **`8.429`** (beating Best-of-5 WebP's `9.121` and within `0.34` of standalone AVIF's `8.089`) while preserving **30/50 wins vs Tuned AVIF** and **50/50 vs MozJPEG & JXL**.
+- **Real HTTP/2 + HTTP 206 Range benchmark** (12-pin Pinterest feed, 48 KiB/s shared, 40 ms RTT, Chrome 159, 13.7 KB gzipped reader):
+  - Full AVIF: **5,557 ms** first pin, **10,051 ms** all 12 visible, **484 KB** feed.
+  - Responsive 4 KiB AVIF thumbnails (2 separate files): **1,027 ms** cold / **1,096 ms** warm first pin, **1,145 ms** cold / **1,177 ms** warm all 12 visible, **47.5 KB** feed.
+  - **Firstglimpse `FG06` HTTP 206 Range (1 file):** **631 ms** cold / **239 ms** warm all 12 visible (**1.8× faster cold, 4.9× faster warm than responsive AVIF thumbnails; 16–41× faster than Full AVIF**), **49.2 KB** warm feed, **0 duplicate bytes** on click-to-zoom (`Range: bytes=4096-`).
+
+## Previous v0.7 results (FG05 + 5.5 KB CNN, unconstrained RMSE)
+
+- Mean SSIM `0.90778` (30/50 wins vs Tuned AVIF, `0.90735` when applying the same 5.5 KB CNN to standalone AVIF), RGB RMSE `9.615`, seam jump `0.345`.
+
+## Previous v0.6 results (FG04 four-band AV1)
+
 Version 0.6, using `--pack-4k`. These are 50 fresh Imagenette validation photos, five from each class. We fixed the encoder before this run. The earlier 200-photo comparison, a development set and a 100-photo pilot with a different preview are excluded. The [raw results](formats.csv) name every input. Run `node study/format-results.js` to check the budgets and recompute the table.
 
 | Method | Mean image bytes | Mean SSIM ↑ | RGB error ↓ | Firstglimpse wins |

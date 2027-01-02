@@ -1,6 +1,6 @@
 {
   "name": "firstglimpse",
-  "version": "0.6.0",
+  "version": "0.8.0",
   "description": "Subject-aware image previews and progressive JPEG delivery in one request.",
   "type": "module",
   "exports": {
@@ -25,6 +25,7 @@
     "stream.js",
     "refine.js",
     "bands.js",
+    "restore.js",
     "compact.scans",
     "stream.min.js"
   ],
@@ -38,7 +39,7 @@
     "test": "node --test test/*.test.js",
     "test:browser": "node test/browser.js && node test/stream.js",
     "test:pace": "node test/pace.js",
-    "build:reader": "esbuild stream.js --format=esm --minify --outfile=stream.min.js",
+    "build:reader": "esbuild stream.js --bundle --format=esm --minify --outfile=stream.min.js",
     "prepack": "npm run build:reader"
   },
   "dependencies": {

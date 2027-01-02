@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Pinterest · Firstglimpse Progressive AVIF Demo</title>
+    <link rel="icon" href="mark.svg" />
+    <style>
+      :root {
+        --bg: #ffffff;
+        --surface: #f1f1f1;
+        --skeleton: #e9e9e9;
+        --ink: #111111;
+        --muted: #5f5f5f;
+        --line: #efefef;
+        --pin-red: #e60023;
+        --pin-red-hover: #ad081b;
+        --fg-teal: #0f766e;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 14px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        display: flex;
+        min-height: 100vh;
+      }
+      /* Authentic Pinterest left icon rail */
+      aside.rail {
+        width: 68px;
+        flex: 0 0 68px;
+        border-right: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 16px 0;
+        gap: 10px;
+        position: sticky;
+        top: 0;
+        height: 100vh;
+        background: #fff;
+        z-index: 20;
+      }
+      .p-logo {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        background: var(--pin-red);
+        color: #fff;
+        font-weight: 800;
+        font-size: 20px;
+        display: grid;
+        place-items: center;
+        text-decoration: none;
+        margin-bottom: 8px;
+        letter-spacing: -1px;
+      }
+      .rail-btn {
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        border: 0;
+        background: transparent;
+        color: var(--ink);
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+      }
+      .rail-btn.active {
+        background: #111;
+        color: #fff;
+      }
+      .rail-btn:hover:not(.active) { background: var(--surface); }
+      .rail-btn svg { width: 22px; height: 22px; fill: currentColor; }
+
+      .main-col {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      /* Top search bar */
+      header.topbar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 20px 8px;
+        position: sticky;
+        top: 0;
+        background: rgba(255, 255, 255, 0.96);
+        backdrop-filter: blur(8px);
+        z-index: 15;
+      }
+      .search-box {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        background: var(--surface);
+        border-radius: 999px;
+        padding: 10px 16px;
+        color: var(--muted);
+      }
+      .search-box input {
+        border: 0;
+        background: transparent;
+        outline: none;
+        font: inherit;
+        color: var(--ink);
+        width: 100%;
+      }
+      .sim-controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      .sim-controls select {
+        font: 13px/1 inherit;
+        padding: 8px 12px;
+        border-radius: 999px;
+        border: 1px solid #ddd;
+        background: #fff;
+        color: var(--ink);
+        cursor: pointer;
+      }
+      .sim-controls label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 13px;
+        color: var(--muted);
+        padding: 6px 10px;
+        border-radius: 999px;
+        background: var(--surface);
+        cursor: pointer;
+        user-select: none;
+      }
+      .replay-btn {
+        font: 600 13px/1 inherit;
+        padding: 10px 16px;
+        border-radius: 999px;
+        border: 0;
+        background: var(--pin-red);
+        color: #fff;
+        cursor: pointer;
+      }
+      .replay-btn:hover { background: var(--pin-red-hover); }
+      .clock-pill {
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+        font-size: 13px;
+        color: var(--ink);
+        min-width: 44px;
+        text-align: right;
+      }
+
+      /* Category pills */
+      .pills {
+        display: flex;
+        gap: 8px;
+        padding: 4px 20px 10px;
+        overflow-x: auto;
+      }
+      .pill {
+        border: 0;
+        background: transparent;
+        color: var(--ink);
+        font: 600 13px/1 inherit;
+        padding: 8px 14px;
+        border-radius: 999px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .pill.active {
+        background: #111;
+        color: #fff;
+      }
+      .pill:hover:not(.active) { background: var(--surface); }
+
+      /* Split comparison canvas */
+      .split {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 20px;
+        padding: 4px 20px 24px;
+      }
+      .pane-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        padding: 0 2px 10px;
+        border-bottom: 1px solid var(--line);
+        margin-bottom: 12px;
+      }
+      .pane-head h2 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .pane.fg .pane-head h2 { color: var(--fg-teal); }
+      .pane-head .stats {
+        font-variant-numeric: tabular-nums;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .pane-head .stats b { color: var(--ink); }
+      .pane.fg .pane-head .stats b { color: var(--fg-teal); }
+
+      /* True Pinterest masonry columns */
+      .masonry {
+        columns: 3;
+        column-gap: 14px;
+      }
+      .pin-card {
+        break-inside: avoid;
+        margin-bottom: 16px;
+        cursor: pointer;
+      }
+      .pin-media {
+        position: relative;
+        border-radius: 16px;
+        overflow: hidden;
+        background: var(--skeleton);
+      }
+      .pin-media.loading::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(90deg, #ececec 25%, #f6f6f6 50%, #ececec 75%);
+        background-size: 200% 100%;
+        animation: shimmer 1.2s infinite linear;
+      }
+      @keyframes shimmer {
+        0% { background-position: 200% 0; }
+        100% { background-position: -200% 0; }
+      }
+      .pin-media img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        position: relative;
+        z-index: 1;
+      }
+      .pin-media.loading img { opacity: 0; }
+      .pin-save {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        z-index: 3;
+        background: var(--pin-red);
+        color: #fff;
+        font: 600 12px/1 inherit;
+        padding: 8px 13px;
+        border-radius: 999px;
+        opacity: 0;
+        transition: opacity 0.12s;
+      }
+      .pin-card:hover .pin-save { opacity: 1; }
+      .pin-badge {
+        position: absolute;
+        left: 8px;
+        bottom: 8px;
+        z-index: 3;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: rgba(17, 17, 17, 0.72);
+        color: #fff;
+        font-variant-numeric: tabular-nums;
+      }
+      .pin-badge.ready { background: rgba(15, 118, 110, 0.88); }
+      .pin-meta {
+        padding: 6px 4px 0;
+      }
+      .pin-title {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ink);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .pin-author {
+        font-size: 11px;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        margin-top: 2px;
+      }
+      .avatar {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #ddd;
+        color: #333;
+        font-size: 9px;
+        font-weight: 700;
+        display: inline-grid;
+        place-items: center;
+        flex-shrink: 0;
+      }
+
+      /* Pin lightbox modal */
+      dialog#lightbox {
+        border: 0;
+        border-radius: 24px;
+        padding: 0;
+        max-width: 780px;
+        width: calc(100vw - 40px);
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+        overflow: hidden;
+      }
+      dialog#lightbox::backdrop { background: rgba(0, 0, 0, 0.55); }
+      .lb-body { display: grid; grid-template-columns: 1.3fr 1fr; background: #fff; }
+      .lb-img { background: #111; display: grid; place-items: center; }
+      .lb-img img { width: 100%; height: auto; display: block; }
+      .lb-side { padding: 20px; display: flex; flex-direction: column; justify-content: space-between; }
+      .lb-close { align-self: flex-end; border: 0; background: var(--surface); width: 32px; height: 32px; border-radius: 50%; cursor: pointer; font-size: 18px; }
+
+      @media (max-width: 1000px) {
+        .split { grid-template-columns: 1fr; }
+        aside.rail { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <aside class="rail" aria-label="Primary navigation">
+      <a class="p-logo" href="index.html" title="Back to Firstglimpse">P</a>
+      <button class="rail-btn active" title="Home" aria-label="Home">
+        <svg viewBox="0 0 24 24"><path d="M12 3 3 10.5V21h6.5v-6h5v6H21V10.5z"/></svg>
+      </button>
+      <button class="rail-btn" title="Explore" aria-label="Explore">
+        <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm3.2 13.2-6.4 2.4 2.4-6.4 6.4-2.4z"/></svg>
+      </button>
+      <button class="rail-btn" title="Create" aria-label="Create">
+        <svg viewBox="0 0 24 24"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/></svg>
+      </button>
+      <button class="rail-btn" title="Updates" aria-label="Updates">
+        <svg viewBox="0 0 24 24"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm6-6v-5a6 6 0 1 0-12 0v5l-2 2v1h16v-1z"/></svg>
+      </button>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <div class="search-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/></svg>
+          <input type="text" placeholder="Search architecture, wildlife, space, portraits…" readonly />
+        </div>
+        <div class="sim-controls">
+          <span class="clock-pill" id="clock">0.0s</span>
+          <select id="speed" aria-label="Simulated connection speed">
+            <option value="48" selected>Slow 3G (48 KiB/s)</option>
+            <option value="96">3G (96 KiB/s)</option>
+            <option value="192">Fast 3G (192 KiB/s)</option>
+          </select>
+          <label title="Abort stream at 4 KiB per pin in feed view; full-res loads on click">
+            <input type="checkbox" id="stop4k" />
+            Feed 4 KiB cap
+          </label>
+          <button class="replay-btn" id="replay">Replay</button>
+        </div>
+      </header>
+
+      <div class="pills" id="pills">
+        <button class="pill active">For you</button>
+        <button class="pill">Architecture</button>
+        <button class="pill">Wildlife</button>
+        <button class="pill">Space</button>
+        <button class="pill">Portraits</button>
+        <button class="pill">History</button>
+        <button class="pill">Outdoor</button>
+        <button class="pill">Design</button>
+      </div>
+
+      <div class="split">
+        <section class="pane">
+          <div class="pane-head">
+            <h2>Standard AVIF <span style="font-weight:400;color:var(--muted)">(all-or-nothing)</span></h2>
+            <span class="stats" id="leftStats"><b>0 / 12</b> visible · 0 KiB</span>
+          </div>
+          <div class="masonry" id="leftGrid"></div>
+        </section>
+        <section class="pane fg">
+          <div class="pane-head">
+            <h2>Firstglimpse FG06 <span style="font-weight:400;color:var(--muted)">(Progressive AVIF + Neural)</span></h2>
+            <span class="stats" id="rightStats"><b>0 / 12</b> visible · 0 KiB</span>
+          </div>
+          <div class="masonry" id="rightGrid"></div>
+        </section>
+      </div>
+    </div>
+
+    <dialog id="lightbox">
+      <div class="lb-body">
+        <div class="lb-img"><img id="lbImg" alt="" /></div>
+        <div class="lb-side">
+          <button class="lb-close" id="lbClose" aria-label="Close">×</button>
+          <div>
+            <h3 id="lbTitle" style="margin:0 0 6px;font-size:18px"></h3>
+            <p id="lbInfo" style="margin:0;color:var(--muted);font-size:13px"></p>
+          </div>
+          <button class="replay-btn" style="align-self:flex-start" onclick="document.getElementById('lightbox').close()">Save</button>
+        </div>
+      </div>
+    </dialog>
+
+    <script type="module">
+      import { stream, release, upgrade } from './stream.js'
+
+      const params = new URLSearchParams(location.search)
+      const speedEl = document.getElementById('speed')
+      const stop4kEl = document.getElementById('stop4k')
+      if (params.get('speed')) speedEl.value = params.get('speed')
+      if (params.get('stop4k') === '1') stop4kEl.checked = true
+
+      const pins = await (await fetch('pins/manifest.json')).json()
+      const cache = new Map()
+      async function getBytes(url) {
+        if (!cache.has(url)) {
+          const r = await fetch(url)
+          cache.set(url, new Uint8Array(await r.arrayBuffer()))
+        }
+        return cache.get(url)
+      }
+
+      const leftGrid = document.getElementById('leftGrid')
+      const rightGrid = document.getElementById('rightGrid')
+      const leftStats = document.getElementById('leftStats')
+      const rightStats = document.getElementById('rightStats')
+      const clock = document.getElementById('clock')
+      const lightbox = document.getElementById('lightbox')
+      const lbImg = document.getElementById('lbImg')
+      const lbTitle = document.getElementById('lbTitle')
+      const lbInfo = document.getElementById('lbInfo')
+      document.getElementById('lbClose').onclick = () => lightbox.close()
+
+      let activeAbort = null
+      let activeTimer = null
+      const liveImgs = []
+
+      function openLightbox(pin, srcImg) {
+        lbTitle.textContent = pin.title
+        lbInfo.textContent = stop4kEl.checked
+          ? `Resuming remaining bytes (${((pin.fgBytes - 4096) / 1024).toFixed(1)} KiB) via HTTP Range from the exact same FG06 file.`
+          : `Streaming full-resolution AVIF (${(pin.fgBytes / 1024).toFixed(1)} KiB) from the exact same FG06 file.`
+        lightbox.showModal()
+        if (srcImg?.src) lbImg.src = srcImg.src
+        stream(lbImg, `pins/${pin.id}.fg`).catch(() => {})
+      }
+
+      function makePinCard(pin) {
+        const card = document.createElement('article')
+        card.className = 'pin-card'
+        card.onclick = () => openLightbox(pin, img)
+        const media = document.createElement('div')
+        media.className = 'pin-media loading'
+        media.style.aspectRatio = pin.ratio
+        const img = document.createElement('img')
+        img.alt = pin.title
+        const save = document.createElement('span')
+        save.className = 'pin-save'
+        save.textContent = 'Save'
+        const badge = document.createElement('span')
+        badge.className = 'pin-badge'
+        badge.textContent = 'waiting…'
+        media.append(img, save, badge)
+
+        const meta = document.createElement('div')
+        meta.className = 'pin-meta'
+        const title = document.createElement('div')
+        title.className = 'pin-title'
+        title.textContent = pin.title
+        const author = document.createElement('div')
+        author.className = 'pin-author'
+        const av = document.createElement('span')
+        av.className = 'avatar'
+        av.textContent = pin.author[0].toUpperCase()
+        author.append(av, document.createTextNode(pin.author))
+        meta.append(title, author)
+        card.append(media, meta)
+        return { card, media, img, badge }
+      }
+
+      function throttledStream(bytes, rateBps, signal, onProgress) {
+        let sent = 0
+        const t0 = performance.now()
+        return new ReadableStream({
+          start(controller) {
+            const iv = setInterval(() => {
+              if (signal.aborted) {
+                clearInterval(iv)
+                try { controller.close() } catch {}
+                return
+              }
+              const target = Math.min(
+                bytes.length,
+                Math.floor(((performance.now() - t0) / 1000) * rateBps),
+              )
+              if (target > sent) {
+                controller.enqueue(bytes.subarray(sent, target))
+                sent = target
+                onProgress(sent)
+              }
+              if (sent >= bytes.length) {
+                clearInterval(iv)
+                controller.close()
+              }
+            }, 30)
+          },
+          cancel() {
+            // Cleanly stop sending bytes when stopAt: '4k' aborts the stream
+          },
+        })
+      }
+
+      const realFetch = window.fetch.bind(window)
+
+      async function run() {
+        activeAbort?.abort()
+        if (activeTimer) clearInterval(activeTimer)
+        for (const img of liveImgs) release(img)
+        liveImgs.length = 0
+
+        const ac = new AbortController()
+        activeAbort = ac
+        leftGrid.replaceChildren()
+        rightGrid.replaceChildren()
+
+        const totalBps = Number(speedEl.value) * 1024
+        const perPinBps = totalBps / pins.length
+        const stopAt = stop4kEl.checked ? '4k' : undefined
+
+        const [avifs, fgs] = await Promise.all([
+          Promise.all(pins.map((p) => getBytes(`pins/${p.id}.avif`))),
+          Promise.all(pins.map((p) => getBytes(`pins/${p.id}.fg`))),
+        ])
+        if (ac.signal.aborted) return
+
+        const leftBytes = new Array(pins.length).fill(0)
+        const rightBytes = new Array(pins.length).fill(0)
+        let leftVisible = 0
+        let rightVisible = 0
+
+        const leftCards = pins.map((p) => {
+          const el = makePinCard(p)
+          leftGrid.append(el.card)
+          return el
+        })
+        const rightCards = pins.map((p) => {
+          const el = makePinCard(p)
+          rightGrid.append(el.card)
+          liveImgs.push(el.img)
+          return el
+        })
+
+        const t0 = performance.now()
+        window.fetch = async (url, opts) => {
+          const m = typeof url === 'string' && url.match(/^fg-pin:\/\/(\d+)$/)
+          if (!m) return realFetch(url, opts)
+          const idx = Number(m[1])
+          const body = throttledStream(fgs[idx], perPinBps, ac.signal, (n) => {
+            rightBytes[idx] = n
+          })
+          return new Response(body, { status: 200 })
+        }
+
+        // Left: Standard AVIF (all-or-nothing — stays blank skeleton until 100% downloaded!)
+        const leftTasks = pins.map((_, i) => (async () => {
+          const data = avifs[i]
+          const el = leftCards[i]
+          while (!ac.signal.aborted && leftBytes[i] < data.length) {
+            leftBytes[i] = Math.min(
+              data.length,
+              Math.floor(((performance.now() - t0) / 1000) * perPinBps),
+            )
+            el.badge.textContent = `${(leftBytes[i] / 1024).toFixed(1)} / ${(data.length / 1024).toFixed(0)} KiB`
+            if (leftBytes[i] >= data.length) break
+            await new Promise((r) => setTimeout(r, 40))
+          }
+          if (ac.signal.aborted) return
+          const url = URL.createObjectURL(new Blob([data], { type: 'image/avif' }))
+          el.img.src = url
+          await el.img.decode().catch(() => {})
+          if (!ac.signal.aborted) {
+            el.media.classList.remove('loading')
+            el.badge.textContent = `${(data.length / 1024).toFixed(1)} KiB`
+            leftVisible++
+          }
+        })())
+
+        // Right: Firstglimpse FG06 Progressive AVIF + Neural Restore
+        const rightSeen = new Array(pins.length).fill(false)
+        const rightTasks = pins.map((_, i) =>
+          stream(rightCards[i].img, `fg-pin://${i}`, {
+            signal: ac.signal,
+            stopAt,
+            onFrame: ({ type, bytes }) => {
+              const el = rightCards[i]
+              el.media.classList.remove('loading')
+              if (!rightSeen[i]) {
+                rightSeen[i] = true
+                rightVisible++
+              }
+              if (type === 'preview') {
+                el.badge.textContent = `${bytes} B`
+              } else if (type === 'detail') {
+                el.badge.textContent = stopAt ? `4 KiB · done` : `${(bytes / 1024).toFixed(1)} KiB`
+                el.badge.classList.add('ready')
+              } else {
+                el.badge.textContent = `${(bytes / 1024).toFixed(1)} KiB full`
+                el.badge.classList.add('ready')
+              }
+            },
+          }).catch(() => {}),
+        )
+
+        const myTimer = setInterval(() => {
+          if (ac.signal.aborted) {
+            clearInterval(myTimer)
+            return
+          }
+          const dt = (performance.now() - t0) / 1000
+          clock.textContent = dt.toFixed(1) + 's'
+          const lSum = leftBytes.reduce((a, b) => a + b, 0)
+          const rSum = rightBytes.reduce((a, b) => a + b, 0)
+          leftStats.innerHTML = `<b>${leftVisible} / ${pins.length}</b> visible · ${(lSum / 1024).toFixed(1)} KiB`
+          rightStats.innerHTML = `<b>${rightVisible} / ${pins.length}</b> visible · ${(rSum / 1024).toFixed(1)} KiB`
+        }, 40)
+        activeTimer = myTimer
+
+        await Promise.all([...leftTasks, ...rightTasks])
+        clearInterval(myTimer)
+        if (ac.signal.aborted) return
+        const dt = (performance.now() - t0) / 1000
+        clock.textContent = dt.toFixed(1) + 's'
+        const lSum = leftBytes.reduce((a, b) => a + b, 0)
+        const rSum = rightBytes.reduce((a, b) => a + b, 0)
+        leftStats.innerHTML = `<b>${leftVisible} / ${pins.length}</b> visible · ${(lSum / 1024).toFixed(1)} KiB`
+        rightStats.innerHTML = `<b>${rightVisible} / ${pins.length}</b> visible · ${(rSum / 1024).toFixed(1)} KiB`
+      }
+
+      document.getElementById('replay').onclick = run
+      speedEl.onchange = run
+      stop4kEl.onchange = run
+      window.startDemo = run
+      run()
+    </script>
+  </body>
+</html>

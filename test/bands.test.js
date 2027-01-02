@@ -5,52 +5,39 @@ import sharp from 'sharp'
 import { pack } from '../pack.js'
 import { avifHeader, applyLuma } from '../stream.js'
 
-test('the first 4096 bytes contain a preview and four complete disjoint AV1 bands', async () => {
+test('the first 4096 bytes contain a preview and seamless AV1 detail segment', async () => {
   const original = await readFile('docs/images/golden.jpg')
   const { data, first, steps, offsets } = await pack(original, {
     details: 'bands',
     bytes: 4096,
   })
-  assert.equal(data.subarray(6, 10).toString(), 'FG04')
-  assert.equal(data[10] & ~8, 64 + offsets.length)
+  assert.equal(data.subarray(6, 10).toString(), 'FG05')
+  assert.equal(data[10] & 7, offsets.length)
+  assert.ok(Boolean(data[10] & 8))
   assert.equal(first, data.readUInt16BE(4) + 4)
   assert.ok(first <= 1024)
   const seed = data.subarray(11 + 4 * offsets.length, first)
-  if (data[10] & 8) {
-    const avif = Buffer.concat([
-      avifHeader(seed.readUInt16BE(0), seed.readUInt16BE(2), seed.length - 4),
-      seed.subarray(4),
-    ])
-    await sharp(avif).raw().toBuffer()
-  } else assert.equal((await sharp(seed).metadata()).format, 'webp')
-  let pos = first
-  const covered = new Set()
-  assert.equal(steps.length, 4)
-  for (const end of steps) {
-    assert.equal(data.readUInt16BE(pos), 0xffef)
-    assert.equal(end - pos, data.readUInt16BE(pos + 2) + 2)
-    assert.ok(end <= 4096)
-    const [width, height, mono, y, w, h] = [4, 6, 8, 10, 12, 14].map((n) =>
-      data.readUInt16BE(pos + n),
-    )
-    assert.equal(width, 320)
-    assert.equal(height, 256)
-    assert.equal(w, width)
-    assert.ok(mono <= 1)
-    const payload = data.subarray(pos + 16, end)
-    const avif = Buffer.concat([avifHeader(w, h, payload.length), payload])
-    const { info } = await sharp(avif)
-      .raw()
-      .toBuffer({ resolveWithObject: true })
-    assert.deepEqual([info.width, info.height], [w, h])
-    for (let j = y; j < y + h; j++) {
-      assert.ok(j < height && !covered.has(j))
-      covered.add(j)
-    }
-    pos = end
-  }
-  assert.equal(covered.size, 256)
-  assert.deepEqual(data.subarray(pos), original.subarray(2))
+  const seedAvif = Buffer.concat([
+    avifHeader(seed.readUInt16BE(0), seed.readUInt16BE(2), seed.length - 4),
+    seed.subarray(4),
+  ])
+  await sharp(seedAvif).raw().toBuffer()
+  assert.equal(steps.length, 1)
+  const end = steps[0]
+  assert.equal(data.readUInt16BE(first), 0xffef)
+  assert.equal(end - first, data.readUInt16BE(first + 2) + 2)
+  assert.ok(end <= 4096)
+  const width = data.readUInt16BE(first + 4)
+  const height = data.readUInt16BE(first + 6)
+  assert.equal(width, 320)
+  assert.equal(height, 256)
+  const payload = data.subarray(first + 8, end)
+  const avif = Buffer.concat([avifHeader(width, height, payload.length), payload])
+  const { info } = await sharp(avif)
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  assert.deepEqual([info.width, info.height], [width, height])
+  assert.deepEqual(data.subarray(end), original.subarray(2))
   for (const n of offsets) assert.equal(data[n], 255)
   await assert.rejects(pack(data), /already packed/)
   await assert.rejects(
